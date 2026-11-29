@@ -41,6 +41,8 @@ class RDScalePrecision(unittest.TestCase):
     def run_host(self,name,flags):
         with tempfile.TemporaryDirectory() as t:
             exe=pathlib.Path(t)/name
-            subprocess.run(['cc','-O2','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-D__attribute__(x)=','-I',str(ROOT/'src'),'-I',str(DATA),*['-D'+f for f in flags],str(ROOT/'tests'/(name+'.c')),'-lm','-o',str(exe)],check=True)
+            # Exercise fortified libc without erasing its always-inline attributes.
+            # Only GBA-specific code/data placement is disabled for these host tests.
+            subprocess.run(['cc','-O2','-D_FORTIFY_SOURCE=3','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-include',str(ROOT/'tests/host_gba.h'),'-I',str(ROOT/'src'),'-I',str(DATA),*['-D'+f for f in flags],str(ROOT/'tests'/(name+'.c')),'-lm','-o',str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
 if __name__=='__main__':unittest.main()

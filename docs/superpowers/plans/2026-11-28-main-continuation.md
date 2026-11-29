@@ -18,7 +18,10 @@ Preserve the recovered game and all original assets; incorporate every old PR he
 - [x] Recover after workspace restart, save a private checkpoint and rebuild identical full ROMs.
 - [x] Independently review core and final harness changes; capture fresh full-build driving, Airborne and audio evidence.
 - [x] Finish all 261 full host cases without skips, the public source suite, both full builds and five public mGBA controller cases.
-- [ ] Publish reviewed source directly to main and verify exact-head Actions.
-- [ ] Deliver both full ROMs and refresh the private checkpoint with source identity and evidence.
+- [x] Publish reviewed source directly to main; diagnose and repair the fortified-libc host-fixture error found by the first CI run.
+
+## Delivery condition
+
+Require green Actions on the delivered main SHA and save both full ROMs plus the refreshed private recovery checkpoint before reporting completion. The private release metadata records that exact SHA, check URLs, artifact hashes and delivery results; these external results are recorded after the source commit is created.
 
 The continuation report records hashes, decisions and limits. Production source is frozen after the byte-identical complete builds; later edits are documentation or verification tools unless a new reproduced production failure requires rebuilding.

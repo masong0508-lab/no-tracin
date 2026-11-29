@@ -44,6 +44,8 @@ Private cow, loop and Highland fixture tables are separated from public code. Ot
 
 The public mGBA harness now uses the actual Drive-tab rows and short presses that avoid key repeat. The existing `32x-only` selector, five Deluxe slots, help and `drive_window` telemetry remain available. Source tests install declared dependencies and explicitly skip unavailable private inputs. CI packages tracked source with `git archive`.
 
+The first main CI run exposed one host-fixture portability error under fortified libc: its global `__attribute__` override stripped required system-header inline attributes. The host compatibility header now disables only GBA-specific code/data placement. The affected transform and clearance tests explicitly compile with `_FORTIFY_SOURCE=3`; production source and both complete ROM hashes remain unchanged.
+
 The private mGBA harness captures stereo PCM for title/menu music, mute, idle engine, replay and a controller-driven original cow encounter. Both cow runs must start with matching recorded states, keep their reset counters, reach the same private placement and enter within five world units. Correlation with the linked original sample must exceed 0.95 in each channel; muted approach and playback must stay within one PCM LSB. Exact full-trace equality and maximum divergence remain diagnostics.
 
 The moving-landmark `--motion-only` check now includes its timing dependency and isolates the required renderer functions. Four objects passed 14,592 source update states with worst coordinate error below 0.508 world units and no bound violations. Historical raster head-to-head comparison was not rerun.
