@@ -1177,6 +1177,22 @@ static s32 engine_force(s32 v)
     return car_power / v;
 }
 
+static s32 hub_height_contact(Node *h, s32 gh, s32 radius)
+{
+    if (h->y < gh) {
+        if (gh - h->y > radius + rig_scale(5 << 8) && !source_grade_contact(h,gh,radius)) {
+            h->x = h->px;            // a kerb or step too tall to roll up
+            h->z = h->pz;
+            return 0;
+        }
+        if (h->py - h->y > hub_land) hub_land = h->py - h->y;
+        h->y = gh;
+        if (h->py > gh) h->py = gh;
+        return 1;
+    }
+    return h->y < gh + rig_scale(1 << 8);
+}
+
 // Hubs: ground, the slider that keeps each under its corner, and the spring.
 // Returns how many tyres are on the ground.
 static s32 suspension(void)
@@ -1199,20 +1215,46 @@ static s32 suspension(void)
         k_spring = (k_spring * r) >> 8;
         c_damp = (c_damp * r) >> 8;
     }
+#if defined(WITH_RD_SOURCE) || defined(WITH_VRD_NATIVE_SCALE)
 #ifdef WITH_RD_SOURCE
-    // Native chassis: resolve all four road contacts before evaluating an
-    // anti-roll axle. Reading hub_s[w^1] inside the old sequential loop mixed
-    // previous-tick and current-tick compression, producing roll in pure heave.
-    const s32 synchronous = rd_active>=0 && precise_rig();
+    const s32 native_rd = rd_active>=0 && precise_rig();
+#else
+    const s32 native_rd = 0;
+#endif
+#ifdef WITH_VRD_NATIVE_SCALE
+    const s32 native_vrd = vrd_rig_kind>=0
+#ifdef WITH_RD_SOURCE
+        && rd_active<0
+#endif
+        ;
+#else
+    const s32 native_vrd = 0;
+#endif
+    // Both sides of a native axle must use this tick's compression. Keep
+    // hub_s as each damper's independent previous-tick compression.
+    const s32 synchronous = native_rd || native_vrd;
     s32 axle_bar[2]={0,0}, native_touch[4]={0,0,0,0}, native_local[4][3];
     if(synchronous){
         s32 compression[4]={0,0,0,0},valid[4]={0,0,0,0};
         for(s32 w=0;w<4;w++){
             if(!hub_on[w])continue;
-            Node *h=&nd[HUB0+w];s32 normal[3]={0,16384,0};
-            s32 impact=rd_node(h,wheel_radius_q8(w),0,normal,&native_touch[w]);
-            if(impact>hub_land)hub_land=impact;
-            for(s32 k=0;k<3;k++)rd_hub_normal[w][k]=normal[k];
+            Node *h=&nd[HUB0+w];
+            s32 radius=wheel_radius_q8(w);
+#ifdef WITH_RD_SOURCE
+            if(native_rd){
+                s32 normal[3]={0,16384,0};
+                s32 impact=rd_node(h,radius,0,normal,&native_touch[w]);
+                if(impact>hub_land)hub_land=impact;
+                for(s32 k=0;k<3;k++)rd_hub_normal[w][k]=normal[k];
+            }
+#endif
+#ifdef WITH_VRD_NATIVE_SCALE
+            if(native_vrd){
+                s32 gh=ground(h->x>>8,h->z>>8)+radius;
+                hub_gh[w]=gh;
+                native_touch[w]=hub_height_contact(h,gh,radius);
+            }
+#endif
             s32 *l=native_local[w];to_local(&h->x,l);s32 *t=hub_loc[w];
             s32 side=iabs(t[0]-l[0])+iabs(t[2]-l[2]);
             s32 mount=tn.strength<64?64:tn.strength;
@@ -1235,43 +1277,40 @@ static s32 suspension(void)
         hub_load[w] = 0;
         if (!hub_on[w]) continue;
         s32 *hp = &h->x;
-        s32 gh;
-#if defined(WITH_RD_SOURCE) && defined(WITH_RD_CLASSIC)
-        // On RD the sphere contact is authoritative; the old height-only
-        // sample is ignored by every RD chassis-contact branch.
-        if(rd_active>=0)gh=0;
-        else
-#endif
-        gh = ground(h->x >> 8, h->z >> 8) + wheel_radius_q8(w);
-        hub_gh[w] = gh;
         s32 touch = 0;
-#ifdef WITH_RD_SOURCE
+#if defined(WITH_RD_SOURCE) || defined(WITH_VRD_NATIVE_SCALE)
         if(synchronous)touch=native_touch[w];
-        else if(rd_active>=0){s32 normal[3]={0,16384,0};s32 impact=rd_node(h,wheel_radius_q8(w),0,normal,&touch);
-            if(impact>hub_land)hub_land=impact;
-            for(s32 k=0;k<3;k++)rd_hub_normal[w][k]=normal[k];
-        }else
+        if(!native_vrd)
 #endif
-        if (h->y < gh) {
-            if (gh - h->y > (wheel_radius_q8(w)+rig_scale(5<<8)) && !source_grade_contact(h,gh,wheel_radius_q8(w))) {
-                h->x = h->px;            // a kerb or step too tall to roll up
-                h->z = h->pz;
-            } else {
-                if (h->py - h->y > hub_land) hub_land = h->py - h->y;
-                h->y = gh;
-                if (h->py > gh) h->py = gh;
-                touch = 1;
+        {
+            s32 radius=wheel_radius_q8(w), gh;
+#if defined(WITH_RD_SOURCE) && defined(WITH_RD_CLASSIC)
+            // On RD the sphere contact is authoritative; the old height-only
+            // sample is ignored by every RD chassis-contact branch.
+            if(rd_active>=0)gh=0;
+            else
+#endif
+            gh = ground(h->x >> 8, h->z >> 8) + radius;
+            hub_gh[w] = gh;
+#ifdef WITH_RD_SOURCE
+            if(rd_active>=0){
+                if(!native_rd){
+                    s32 normal[3]={0,16384,0};
+                    s32 impact=rd_node(h,radius,0,normal,&touch);
+                    if(impact>hub_land)hub_land=impact;
+                    for(s32 k=0;k<3;k++)rd_hub_normal[w][k]=normal[k];
+                }
             }
-        } else if (h->y < gh + rig_scale(1 << 8)) {
-            touch = 1;
+            else
+#endif
+            touch=hub_height_contact(h,gh,radius);
         }
 
-        s32 l[3];
-#ifdef WITH_RD_SOURCE
+        s32 local[3], *l=local;
+#if defined(WITH_RD_SOURCE) || defined(WITH_VRD_NATIVE_SCALE)
         // The prepass resolved this hub, and no other wheel changes its
         // coordinates or the body frame before this wheel is processed.
-        // Reuse its exact local projection; no approximation or extra query.
-        if(synchronous){for(s32 k=0;k<3;k++)l[k]=native_local[w][k];}
+        if(synchronous)l=native_local[w];
         else
 #endif
         to_local(hp, l);
@@ -1301,7 +1340,7 @@ static s32 suspension(void)
         // it down and the body up; both act on the body as one impulse.
         s32 s = l[1] + d1 - (t[1] - droop);
         s32 f = load0 + (((s - droop) * k_spring) >> 16) + (((s - hub_s[w]) * c_damp) >> 8);
-#ifdef WITH_RD_SOURCE
+#if defined(WITH_RD_SOURCE) || defined(WITH_VRD_NATIVE_SCALE)
         if(synchronous)f+=(w&1)?-axle_bar[w>>1]:axle_bar[w>>1];
         else
 #endif
