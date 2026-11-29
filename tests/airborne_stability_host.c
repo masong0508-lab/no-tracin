@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "airborne_play.c"
+#include "airborne_contact_oracle.h"
 extern s32 cam_x,cam_y,cam_z,cy_cos,cy_sin,cp_cos,cp_sin;
 static uint32_t rng=0x29072026;
 static uint32_t next(void){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
@@ -57,14 +58,27 @@ static void geometry(void){
                 int32_t z=floor==AIR_NO_HIT?f->anchor_z:-floor*32;
                 AirVertex a={x+rnd(-60000,60000),y+rnd(-60000,60000),z-rnd(0,50000)};
                 AirVertex c={x+rnd(-60000,60000),y+rnd(-60000,60000),z+rnd(0,50000)};
-                AirContact expected={65537,0,0},actual;int allow=i&2;
-                for(unsigned k=0;k<b->face_count;k++){
-                    const AirFace *q=&b->faces[k];AirContact h;
-                    if(air_face_contact(b->vertices+q->first,q,a,c,allow,&h)&&h.time<expected.time){h.face=k;expected=h;}
-                }
+                // Gameplay endpoints come from the original world's Q8 lattice.
+                a.x=a.x/32*32;a.y=a.y/32*32;a.z=a.z/32*32;
+                c.x=c.x/32*32;c.y=c.y/32*32;c.z=c.z/32*32;
+                int allow=i&2;
+                OracleContact expected;
+                int wanted=oracle_bank(b,a,c,allow,&expected,NULL);
+                AirContact actual;
                 int hit=air_sweep_contact(bank,a,c,allow,&actual);
-                assert(hit==(expected.time<=65536));
-                if(hit){assert(actual.time==expected.time&&actual.depth==expected.depth&&actual.face==expected.face);swept_hits++;}
+                assert(hit==wanted);
+                if(hit){
+                    assert(actual.time==expected.time && actual.depth==expected.depth &&
+                           actual.face==expected.face && actual.x==expected.x && actual.y==expected.y);
+                    // Exercise the actual consumer including its scene-origin conversion.
+                    const AirScene *scene=air_scenes+bank;
+                    AirDrive pose={.bank=bank,.x=c.x/32-scene->ox*8,
+                                   .z=c.y/32-scene->oz*8,.y=-c.z/32};
+                    assert(sweep_floor(&pose,a.x/32-scene->ox*8,-a.z/32,a.y/32-scene->oz*8,allow));
+                    AirVertex stored=source_point(scene,pose.x,pose.y,pose.z);
+                    assert(stored.x==expected.x && stored.y==expected.y && pose.y==-(expected.depth/32));
+                    swept_hits++;
+                }
                 sweeps++;
             }
         }
@@ -119,8 +133,7 @@ static void driving(void){
             assert(a->bank==bank&&a->heading>=0&&a->heading<1024&&a->speed>=-520&&a->speed<=1800&&a->deployed>=0&&a->deployed<=16);
             assert(within(&air_scenes[bank],a->x,a->z,128*AIR_Q));
             assert(support(bank,a->safe_x,a->safe_z,a->safe_y-512,a->safe_y+512,a->safe_y,0)!=AIR_NO_HIT);
-            // Swept contact uses Q16 interpolation; allow a subunit seam
-            // roundoff but never a ground state far from source support.
+            // Continuous ground driving must stay within its existing support tolerance.
             if(a->ground){s32 h=support(bank,a->x,a->z,a->y-512,a->y+512,a->y,0);if(h==AIR_NO_HIT){fprintf(stderr,"unsupported ground bank %d tick %u x %d y %d z %d\n",bank,a->ticks,a->x,a->y,a->z);assert(0);}}
             total++;
         }

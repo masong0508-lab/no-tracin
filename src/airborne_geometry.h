@@ -30,8 +30,9 @@ typedef struct {
 } AirYIndex;
 #define AIR_NATIVE_SCALE 32
 #define AIR_NO_SUPPORT INT32_MIN
-/* Q16 contact time; native Q8 source depth and face ID. */
-typedef struct { uint32_t time; int32_t depth; uint16_t face; } AirContact;
+/* Floored Q16 crossing time and original face ID. Native X/Y and depth
+ * describe one supported, representable pose on that face. */
+typedef struct { uint32_t time; int32_t depth; uint16_t face; int32_t x,y; } AirContact;
 /* Pure face predicate, shared by the indexed sweep and synthetic tests.
  * Moves must be bounded to +/- 2^20 native Q8 per axis. */
 int air_face_contact(const AirVertex *v,const AirFace *f,AirVertex a,AirVertex b,
@@ -41,6 +42,7 @@ int air_face_contact(const AirVertex *v,const AirFace *f,AirVertex a,AirVertex b
  * Does not truncate overlapping hits. World Y is negative source Z / 32. */
 int32_t air_support_height(unsigned bank,int32_t x,int32_t y,int32_t lo,
                            int32_t hi,int32_t ref,int highest);
+/* Both horizontal endpoints and the result use the native-32 world grid. */
 int air_sweep_contact(unsigned bank,AirVertex a,AirVertex b,int allow_start,AirContact *out);
 uint32_t air_height_query_fast(unsigned bank,int32_t x,int32_t y,AirHit *hits,uint32_t capacity);
 #endif

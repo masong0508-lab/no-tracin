@@ -34,11 +34,11 @@
 
 **Interfaces:** Preserve `sb_step`, `car_step`, source contact APIs, runtime tuning and save/replay layouts. Reuse the existing local prepass arrays for native contact, local projection and axle forces. Root alone commits and publishes.
 
-- [ ] Add a failing production-suspension pure-heave fixture: equal current left/right compression and equal previous compression must yield equal axle loads when both compress or both extend. Record the failure against unchanged main.
-- [ ] Extend the existing native synchronous path to a native-scale Deluxe rig. Resolve the same height/grade/kerb contact exactly once per wheel and retain the existing same-tick native RD path. Compute one sign-symmetric axle force from valid paired current compressions. Do not change force coefficients or impulse order.
-- [ ] Pass heave, unchanged-compression, signed cross-slope, signed grade, missing-wheel and reset/replay controls. Verify conditional builds without native assets and existing physics regressions.
-- [ ] Reproduce and compare the retained 144 map/motion/handling endpoints, including Highland RD Classic Soft-Body/Arcade. Record every changed and unchanged family and any worsening course; do not hide trajectory changes with modified acceptance thresholds.
-- [ ] Obtain independent specification and quality review; report precise files, red/green commands, source hashes and remaining limits.
+- [x] Add a failing production-suspension pure-heave fixture: equal current left/right compression and equal previous compression must yield equal axle loads when both compress or both extend. Record the failure against unchanged main.
+- [x] Extend the existing native synchronous path to a native-scale Deluxe rig. Resolve the same height/grade/kerb contact exactly once per wheel and retain the existing same-tick native RD path. Compute one sign-symmetric axle force from valid paired current compressions. Do not change force coefficients or impulse order.
+- [x] Pass heave, unchanged-compression, signed cross-slope, signed grade, missing-wheel and reset/replay controls. Verify conditional builds without native assets and existing physics regressions.
+- [x] Reproduce and compare the retained 144 map/motion/handling endpoints, including Highland RD Classic Soft-Body/Arcade. Record every changed and unchanged family and any worsening course; do not hide trajectory changes with modified acceptance thresholds.
+- [x] Obtain independent specification and quality review; report precise files, red/green commands, source hashes and remaining limits.
 
 ### Task 2: Certify exact and representable Airborne contacts
 
@@ -46,12 +46,12 @@
 
 **Interfaces:** Preserve `air_face_contact` and `air_sweep_contact` signatures. Extend `AirContact` with native horizontal `x` and `y` coordinates; retain `time`, `depth` and `face` meanings. The pure helper uses native integer resolution; the world-state sweep uses the documented native-32 lattice. Keep precise rational time internally for ordering; the public time is floor Q16. Root alone commits and publishes.
 
-- [ ] Finish the bounded arithmetic/representation design review using the private diagnosis and independent oracle before production changes. Record the movement, slope and source-geometry bounds and the generic fallback.
-- [ ] Add failing synthetic regressions for premature rounded-time admission, missed admission, supported stored pose, signed lattice cases, exact endpoints and distinct crossings sharing one Q16 time bin. Demonstrate old failures for existing observable behavior before extending the output fields.
-- [ ] Implement exact rational face admission and time ordering. Preserve the old horizontal point only when it is a supported corner of the exact containing cell; otherwise choose the nearest supported corner, with lower Y then X on equal distance. Require signed-32 original anchored depth before a candidate corner is eligible, retry other corners after an invalid depth, and reject a face only if no eligible corner exists. Evaluate original anchored depth at the returned point.
-- [ ] Change `sweep_floor` to consume the certified coordinates with exact source/world conversion. Keep `allow_start`, bounded movement, slope eligibility and above-to-below direction rules; reject misaligned horizontal gameplay endpoints while keeping arbitrary native integer endpoints valid for the pure helper.
-- [ ] Compare against an independent wider-integer oracle on synthetic convex/nonconvex/degenerate, overflow, order and lattice cases and the retained 5,815 private boundary crossings. Audit all six banks and report any geometric intersection lacking a supported cell corner.
-- [ ] Pass existing six-bank launch/landing/edge-departure/recovery/reentry and replay checks; verify ARM compilation and stack cost. Obtain independent specification and quality review.
+- [x] Finish the bounded arithmetic/representation design review using the private diagnosis and independent oracle before production changes. Record the movement, slope and source-geometry bounds and the generic fallback.
+- [x] Add failing synthetic regressions for premature rounded-time admission, missed admission, supported stored pose, signed lattice cases, exact endpoints and distinct crossings sharing one Q16 time bin. Demonstrate old failures for existing observable behavior before extending the output fields.
+- [x] Implement exact rational face admission and time ordering. Preserve the old horizontal point only when it is a supported corner of the exact containing cell; otherwise choose the nearest supported corner, with lower Y then X on equal distance. Require signed-32 original anchored depth before a candidate corner is eligible, retry other corners after an invalid depth, and reject a face only if no eligible corner exists. Evaluate original anchored depth at the returned point.
+- [x] Change `sweep_floor` to consume the certified coordinates with exact source/world conversion. Keep `allow_start`, bounded movement, slope eligibility and above-to-below direction rules; reject misaligned horizontal gameplay endpoints while keeping arbitrary native integer endpoints valid for the pure helper.
+- [x] Compare against an independent wider-integer oracle on synthetic convex/nonconvex/degenerate, overflow, order and lattice cases and the retained 5,815 private boundary crossings. Audit all six banks and report any geometric intersection lacking a supported cell corner.
+- [x] Pass existing six-bank launch/landing/edge-departure/recovery/reentry and replay checks; verify ARM compilation and stack cost. Obtain independent specification and quality review.
 
 ### Task 3: Reduce exact Remaster edge traversal cost
 
@@ -59,10 +59,12 @@
 
 **Interfaces:** Preserve the polygon/span ABI, exact arithmetic, row endpoints and memory writes. Use a separate garbage-collectable IWRAM subsection for a small proven hot loop, with an absolute return that preserves caller state. No extra persistent buffers and no quality or range reduction. Root alone commits and publishes.
 
-- [ ] Complete the matched ROM-versus-IWRAM prototype. Record exact code bytes, linked size, unchanged queue/framebuffer hashes, controller input and mGBA cycles/rendered frames.
-- [ ] If the measured benefit is positive, add the placement regression and watch it fail on the baseline; reuse independent raster output and guard tests before implementing the relocation.
-- [ ] Relocate only the proven left-edge loop, retaining identical loop arithmetic and output. Verify all rendering modes, clipping, degenerate polygons, odd/even endpoints and guarded pixels.
-- [ ] Confirm actual linked IWRAM/EWRAM/stack margins and obtain independent specification and quality review. If the matched experiment does not support a benefit, retain its evidence and make no speculative rendering change.
+- [x] Complete the matched ROM-versus-IWRAM prototype. Record exact code bytes, linked size, unchanged queue/framebuffer hashes, controller input and mGBA cycles/rendered frames.
+- [x] **Not selected:** the measured benefit condition failed; do not implement this relocation. If the measured benefit is positive, add the placement regression and watch it fail on the baseline; reuse independent raster output and guard tests before implementing the relocation.
+- [x] **Not selected after the failed performance condition.** Relocate only the proven left-edge loop, retaining identical loop arithmetic and output. Verify all rendering modes, clipping, degenerate polygons, odd/even endpoints and guarded pixels.
+- [ ] Confirm final linked IWRAM/EWRAM/stack margins and review the rejected experiment in the complete change review; no production raster diff requires a separate implementation review. If the matched experiment does not support a benefit, retain its evidence and make no speculative rendering change.
+
+The 32-byte diagnostic relocation passed 68 paired raster comparisons but produced 52 rather than 54 draws in the matched 760-video-frame Speed & Stunt window. No renderer change is included. Its diagnostic ROMs and complete evidence remain private; the complete change review covers this decision.
 
 ### Task 4: Integrate, verify, publish and preserve the full release
 

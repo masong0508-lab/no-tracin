@@ -74,10 +74,9 @@ static s32 sweep_floor(AirDrive *a,s32 ox,s32 oy,s32 oz,s32 allow_start){
     const AirScene *s=&air_scenes[a->bank];AirContact h;
     AirVertex p=source_point(s,ox,oy,oz),q=source_point(s,a->x,a->y,a->z);
     if(!air_sweep_contact(a->bank,p,q,allow_start,&h))return 0;
-    // Convert in source space first. Keep the contact point, not a later
-    // frame endpoint that may be on the other side of the polygon.
-    a->x=ox+(s32)(((a->x-ox)*(s32)h.time)/65536);
-    a->z=oz+(s32)(((a->z-oz)*(s32)h.time)/65536);
+    // Invert source_point on the certified native lattice coordinates.
+    a->x=(s32)(((int64_t)h.x-(int64_t)s->ox*AIR_Q)/AIR_SCALE);
+    a->z=(s32)(((int64_t)h.y-(int64_t)s->oz*AIR_Q)/AIR_SCALE);
     a->y=-(h.depth/AIR_SCALE);return 1;
 }
 // Follow the supported road layer in bounded increments. Do not snap across
