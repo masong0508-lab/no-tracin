@@ -7,11 +7,18 @@
 #include "car.h"
 #include "world.h"
 #include "track.h"
+#include "rd_surface.h"
 #include "race.h"
 #include "softbody.h"
 #include "tune.h"
 #ifdef WITH_VRD_32X_TRACKS
 #include "vrd32x_study.h"
+#ifdef WITH_VRD_SH2_BARRIERS
+#include "vrd32x_sh2_scene.h"
+#endif
+#ifdef WITH_VRD_SH2_VEHICLES
+#include "vrd32x_vehicle.h"
+#endif
 #endif
 
 #define G           car_g     // gravity, Q8 units per step^2 (35 = 2.5 g)
@@ -26,7 +33,7 @@
 #define CRASH_LAND  tn.crash_land   // landing impact that wrecks the car (1800)
 #define CAR_R       28      // collision radius
 #define STEP_UP     (10 << 8)
-#define LOOP_ALIGN  4551    // must enter the loop within 25 degrees of straight
+#define LOOP_ALIGN  8192    // broad entry, up to 45 degrees from the ramp tangent
 
 s32 car_g = 35, car_grip = 38, car_power = 28000, car_crashes = 1;
 s32 cheat_fly, cheat_hop, cheat_glitch;
@@ -83,8 +90,15 @@ static void spring(s32 *a, s32 *v, s32 target)
     *a += *v;
 }
 
+#ifdef WITH_RD_SOURCE
+// Monotonic runtime witness; no save format changes.
+u32 rd_reset_serial;
+#endif
 void car_reset(Car *c, s32 x, s32 z, s32 heading)
 {
+#ifdef WITH_RD_SOURCE
+    if(rd_slot()>=0)rd_reset_serial++;
+#endif
     u8 *p = (u8 *)c;
     for (u32 i = 0; i < sizeof(*c); i++) p[i] = 0;
     c->x = x * 256;
@@ -99,8 +113,19 @@ void car_reset(Car *c, s32 x, s32 z, s32 heading)
     sb_invalidate();
 }
 
+#ifdef WITH_RD_SOURCE
+void car_rd_reset(Car *c){
+    s32 x,y,z,h;rd_spawn_q8(rd_slot(),&x,&y,&z,&h);
+    car_reset(c,(x+128)>>8,(z+128)>>8,h);
+    c->x=x;c->z=z;c->y=c->safe_y=y;
+}
+#endif
+
 void car_respawn(Car *c)
 {
+#ifdef WITH_RD_SOURCE
+    if(rd_slot()>=0){car_rd_reset(c);return;}
+#endif
 #ifdef WITH_VRD_32X_TRACKS
     // car_reset clears the Car before querying world height. If we are
     // recovering on the original Highland bridge, the most recent fallen
@@ -113,10 +138,20 @@ void car_respawn(Car *c)
     if (g_track) race_on_respawn(c);
 }
 
+// Physics, sound, particles, game records and the camera query the same
+// velocity several times between updates. Key by squared magnitude, not
+// car identity or tick: a collision/respawn can change speed mid-step.
+static u32 speed_cache_squared=0;
+static s32 speed_cache_value=0;
+#if defined(__arm__)
+IWRAM_CODE
+#endif
 s32 car_speed(const Car *c)
 {
-    if (c->mode == CAR_LOOP) return iabs(c->loop_v);
-    return isqrt(c->vx * c->vx + c->vz * c->vz);
+    if (c->mode == CAR_LOOP) return isqrt((u32)c->loop_v*c->loop_v+(u32)c->vx*c->vx);
+    u32 squared=(u32)c->vx*(u32)c->vx+(u32)c->vz*(u32)c->vz;
+    if(squared!=speed_cache_squared){speed_cache_value=isqrt(squared);speed_cache_squared=squared;}
+    return speed_cache_value;
 }
 
 static void crash(Car *c, s32 kind)
@@ -182,21 +217,54 @@ static void take_off(Car *c)
     c->launch_z = c->z;
 }
 
+// The finite ribbon has no walls or automatic centering. Keep the entry
+// position, wheel angle and world momentum; only project onto the contact plane.
+static s32 loop_length(void) { return (the_loop.radius * 411775) >> 8; }
+static s32 loop_center_x(s32 arc,s32 len)
+{
+    return the_loop.x*256 + (s32)((long long)arc*the_loop.shift*256/len);
+}
+static s32 loop_center_speed(s32 v,s32 len)
+{
+    return (v*the_loop.shift*256)/len;
+}
+static s32 clamp_loop(s32 x,s32 lim) { return x>lim?lim:x<-lim?-lim:x; }
+
+static void loop_orientation(Car *c,s32 theta)
+{
+    // F = R*sin(yaw) + T*cos(yaw), U is the inward road normal. Convert
+    // the resulting orthogonal surface frame to the engine's yaw/pitch/roll.
+    s32 a=c->yaw_v/64, sn=isin(a), cs=icos(a), st=isin(theta), ct=icos(theta);
+    s32 fy=cs*st/16384, fz=cs*ct/16384;
+    s32 horiz=isqrt((u32)sn*sn+(u32)fz*fz);
+    if(horiz>16)c->heading=iatan2(sn,fz)*64;
+    c->pitch=iatan2(fy,horiz)*256;
+    c->roll=iatan2(sn*st/16384,ct)*256;
+}
 static void enter_loop(Car *c, s32 vlong)
 {
+    (void)vlong;
     c->mode = CAR_LOOP;
     c->loop_s = c->z - (the_loop.z * 256);
-    c->loop_v = vlong;
-    c->heading = 0;
-    c->steer = 0;
+    c->loop_v = c->vz;
+    c->yaw_v = clamp_loop((s16)c->heading,LOOP_ALIGN);
+    c->load=256;
+    // Contact projection is sub-frame accurate at the entry, including the
+    // initial side offset. No forced heading or sideward teleport.
+    s32 theta=c->loop_s*1024/loop_length(),x;
+    loop_point(theta,&x,&c->y,&c->z);
+    loop_orientation(c,theta);
 }
 
-// Crossing the loop's entry line, lined up and moving forward.
 static s32 at_loop(const Car *c, s32 z0, s32 nx, s32 nz, s32 vlong)
 {
     const Loop *l = &the_loop;
-    return !g_track && (z0 >> 8) < l->z && (nz >> 8) >= l->z && iabs((nx >> 8) - l->x) < l->width / 2 &&
-           iabs((s16)c->heading) < LOOP_ALIGN && vlong > 256;
+    if(g_track || c->mode!=CAR_GROUND || z0>=l->z*256 || nz<l->z*256 ||
+       c->vz<=256 || vlong<=256 || iabs((s16)c->heading)>=LOOP_ALIGN)return 0;
+    // Test the actual swept crossing, not a rounded post-step position.
+    s32 t=(l->z*256-z0)*256/(nz-z0);
+    s32 x=nx-(c->vx*(256-t))/256;
+    return iabs(x-l->x*256)<l->width*128 && c->y<20*256;
 }
 
 // Experimental classic car-response modes: a deliberately separate
@@ -307,16 +375,15 @@ static void ground_step(Car *c, u16 keys)
     if (c->boost) along += tn.nitro;        // nitro
     along -= (((vlong * drag_v(vlong)) >> 13) * tn.drag) >> 16;   // air drag
     along -= (vlong * tn.drag_lin) >> 18;   // rolling resistance
-    // Circuit drag and tyre grip use the same contact before the car moves.
-    s32 circuit_grass = g_track && world_surface(ux, uz) == SURF_GRASS;
-    if (circuit_grass)
+    s32 grass=world_surface(ux,uz)==SURF_GRASS;
+    if (g_track && grass)
         along -= vlong >> 6;                // grass off the circuit slows you right down
     vlong += along;
 
     s32 yaw;
     if (car_physics_profile == CAR_PHYS_HARD_STYLE ||
         car_physics_profile == CAR_PHYS_RACE_STYLE) {
-        yaw = classic_ground_dynamics(c, keys, &vlong, &vlat, alat, engine, circuit_grass);
+        yaw = classic_ground_dynamics(c, keys, &vlong, &vlat, alat, engine, g_track && grass);
     } else {
     // Tyres cancel sideways motion up to their grip; beyond that the car slides.
     // Grip shrinks when the tyres are also braking or driving hard (so trail
@@ -326,8 +393,7 @@ static void ground_step(Car *c, u16 keys)
     s32 grip = hand ? HAND_GRIP : GRIP;
     s32 lon = iabs(engine) + (c->boost ? 8 : 0);
     if (!hand) grip -= lon / 3;
-    if (circuit_grass || (!g_track && world_surface(ux, uz) == SURF_GRASS))
-        grip = (grip * 5) >> 3;
+    if (grass) grip = (grip * 5) >> 3;
     if (c->load == 0) c->load = 256;
     s32 tload = c->load;
     if (tn.downforce) {
@@ -502,9 +568,10 @@ static void air_step(Car *c, u16 keys)
     s32 ud = (keys & KEY_DOWN) ? 1 : (keys & KEY_UP) ? -1 : 0;
     s32 roll_in = (keys & KEY_L) ? lr : 0, spin_in = (keys & KEY_B) ? lr : 0;
     if (!roll_in && !spin_in) c->heading += lr * tn.air_steer;
-    c->air_pv += (ud * tn.air_p - c->air_pv) / 6;
-    c->air_rv += (roll_in * tn.air_r - c->air_rv) / 6;
-    c->air_hv += (spin_in * tn.air_h - c->air_hv) / 6;
+    s32 decay=c->load<0?24:6;
+    c->air_pv += (ud * tn.air_p - c->air_pv) / decay;
+    c->air_rv += (roll_in * tn.air_r - c->air_rv) / decay;
+    c->air_hv += (spin_in * tn.air_h - c->air_hv) / decay;
     c->pitch += c->air_pv;  c->trick_p += c->air_pv;
     c->roll += c->air_rv;   c->trick_r += c->air_rv;
     c->heading += c->air_hv; c->trick_h += c->air_hv;
@@ -523,7 +590,7 @@ move:;
     s32 fx = isin(h), fz = icos(h);
     s32 fwd = (c->vx * fx + c->vz * fz) >> 14;
     s32 path = iatan2(c->vy, fwd < 64 ? 64 : fwd) * 256;
-    if (!tricking && !cheat_fly) {
+    if (!tricking && !cheat_fly && c->load>=0) {
         c->pitch += wrap_angle(path - c->pitch) / 16;
         c->roll -= wrap_angle(c->roll) / 16;
     }
@@ -541,6 +608,13 @@ move:;
     gradient(ux, uz, hg, &gx, &gz);
     s32 surf_vy = (c->vx * gx + c->vz * gz) >> 8;
     s32 impact = surf_vy - c->vy;
+    // A correction to a penetrating pose must not count as a landing if
+    // the car is already moving away from the contact plane. In particular,
+    // a negative impact used to accelerate the original arcade car.
+    if (impact < 0) {
+        c->y = hg + 1;
+        return;
+    }
     s32 sf = (gx * fx + gz * fz) >> 14;
     c->pitch = wrap_angle(c->pitch);
     c->roll = wrap_angle(c->roll);
@@ -556,7 +630,7 @@ move:;
     c->landed = impact;
     c->bob_v -= impact / 2;
     c->pitch_v -= impact / 2;
-    if (car_motion_profile == CAR_MOTION_NEWTON) {
+    if (car_motion_profile == CAR_MOTION_NEWTON || c->load<0) {
         // Touchdown impulse along the surface normal (-gx,256,-gz), not
         // a scripted horizontal slowdown. Elasticity is 0.25 on hard
         // landings. It runs only on touchdown, not every physics frame.
@@ -574,6 +648,7 @@ move:;
         }
         c->vy = (c->vx * gx + c->vz * gz) / 256;
         c->mode = CAR_GROUND;
+        c->load=256;
     } else {
         // Original landing behavior remains unchanged when selected.
         c->vx -= (c->vx * impact) >> 13;
@@ -597,86 +672,118 @@ move:;
     }
 }
 
+// Contact on a finite helical ribbon: longitudinal arc and lateral motion
+// are independent. Tire force is limited by the compressive normal load.
+// This is a GBA-native contact approximation, not imported Atari code.
 static void loop_step(Car *c, u16 keys)
 {
-    const Loop *l = &the_loop;
-    s32 len = (l->radius * 411775) >> 8;     // 2 pi R, Q8
-    s32 theta = (c->loop_s * 1024) / len;
-    s32 v = c->loop_v;
-
-    s32 a = -((G * isin(theta)) >> 14);      // gravity along the track
-    if (keys & KEY_A)      a += engine_force(v);
-    else if (keys & KEY_B) a -= v > 0 ? BRAKE : 0;
-    a -= (((v * drag_v(v)) >> 13) * tn.drag) >> 16;
-    v += a;
-    c->loop_s += v;
-    c->loop_v = v;
-    theta = (c->loop_s * 1024) / len;
-
-    if (c->loop_s >= len) {                  // made it round
-        s32 over = c->loop_s - len;
-        c->mode = CAR_GROUND;
-        c->x = (l->x + l->shift) * 256;
-        c->z = (l->z * 256) + over;
-        c->y = 0;
-        c->vx = 0; c->vy = 0; c->vz = v;
-        c->heading = 0;
-        if (car_motion_profile == CAR_MOTION_NEWTON) {
-            // This loop advances sideways by shift over its circumference.
-            // The exit tangent therefore has an X component; preserve it
-            // instead of teleporting the velocity back to straight ahead.
-            // Also integrate the short part of the tick past the loop end.
-            c->vx = (v * l->shift * 256) / len;
-            c->x += (over * l->shift * 256) / len;
-            c->heading = iatan2(l->shift, len / 256) * 64;
+    const Loop *l=&the_loop;
+    s32 len=loop_length(), old_s=c->loop_s;
+    if(old_s<0)old_s=0; if(old_s>len)old_s=len;
+    s32 theta=old_s*1024/len, v=clamp_loop(c->loop_v,12000);
+    s32 old_pitch=c->pitch,old_roll=c->roll,old_heading=c->heading;
+    s32 offset=c->x-loop_center_x(old_s,len);
+    s32 normal=v*v/(l->radius*256)+G*icos(theta)/16384;
+    // A negative reaction would require adhesion. Both handling modes can
+    // now fall freely, including in the stock motion setting.
+    s32 steer_target=((!!(keys&KEY_RIGHT)-!!(keys&KEY_LEFT))*60*tn.steer)/256;
+    steer_target=clamp_loop(steer_target,100);
+    s32 rate=tn.steer_rate>0?tn.steer_rate:1;
+    c->steer+=clamp_loop(steer_target-c->steer,rate);
+    if(normal>0) {
+        s32 dv=clamp_loop(v*c->steer/220,600);
+        c->yaw_v=clamp_loop(c->yaw_v+dv,10000);
+        // The wheel headings act relative to the ribbon tangent. Relax
+        // slip, never the lateral position. Holding steer can drive off.
+        s32 target=loop_center_speed(v,len)+v*isin(c->yaw_v/64)/16384;
+        s32 grip=car_grip*normal/(G>0?G:1);
+        grip=clamp_loop(grip,car_grip*3);
+        if(keys&KEY_L)grip=grip/3;
+        c->vx+=clamp_loop(target-c->vx,grip);
+    }
+    s32 a=-(G*isin(theta)/16384);
+    if(keys&KEY_A)a+=engine_force(iabs(v));
+    if(c->boost)a+=tn.nitro;
+    a-=(((v*drag_v(v))>>13)*tn.drag)>>16;
+    v=clamp_loop(v+a,12000);
+    // Brakes oppose motion and can hold a stopped car. They must not
+    // become a reverse throttle at low speed, even on a descending arc.
+    if(keys&KEY_B){
+        if(v>0)v-=v<BRAKE?v:BRAKE;
+        else if(v<0)v+=-v<BRAKE?-v:BRAKE;
+    }
+    c->loop_v=v;
+    s32 next=old_s+v, next_x=c->x+c->vx;
+    s32 next_off=next_x-loop_center_x(next,len), edge=l->width*128;
+    // Locate the earliest edge/entry/exit crossing within the physics tick.
+    s32 fraction=256, leaving=0;
+    if(next>=len && v>0){fraction=(len-old_s)*256/v;leaving=1;}
+    else if(next<0 && v<0){fraction=old_s*256/-v;leaving=-1;}
+    if(iabs(next_off)>=edge){
+        s32 boundary=next_off>0?edge:-edge,delta=next_off-offset;
+        s32 f=iabs(offset)>=edge?0:delta?(boundary-offset)*256/delta:0;
+        if(f<0)f=0;if(f>256)f=256;
+        if(f<=fraction){fraction=f;leaving=2;}
+    }
+    if(normal<0){fraction=0;leaving=2;}
+    else {
+        // Contact may cease between two 60 Hz poses. Locate the first
+        // non-compressive reaction before the already-found edge/exit.
+        // Only search on a sign change; normal loop traversal pays two
+        // simple endpoint tests, not a per-tick subdivision.
+        s32 centrifugal=v*v/(l->radius*256);
+        if(centrifugal+G*icos(theta)/16384<0){fraction=0;leaving=2;}
+        else if(centrifugal+G*icos((old_s+v*fraction/256)*1024/len)/16384<0){
+            s32 lo=0,hi=fraction;
+            while(hi-lo>1){
+                s32 mid=(lo+hi)/2;
+                s32 angle=(old_s+v*mid/256)*1024/len;
+                if(centrifugal+G*icos(angle)/16384<0)hi=mid;
+                else lo=mid;
+            }
+            fraction=hi;leaving=2;
         }
-        c->pitch = 0;
-        c->event = EV_LOOP;
-        c->event_a = (car_speed(c) * 67) / 2560;   // mph at the exit
+    }
+    s32 arc=old_s+v*fraction/256;
+    if(leaving==1)arc=len;else if(leaving==-1)arc=0;
+    c->loop_s=arc;
+    theta=arc*1024/len;
+    s32 center;
+    loop_point(theta,&center,&c->y,&c->z);
+    c->x+=c->vx*fraction/256;
+    c->vy=v*isin(theta)/16384;
+    c->vz=v*icos(theta)/16384;
+    loop_orientation(c,theta);
+    c->bob=0;c->bob_v=0;
+    normal=v*v/(l->radius*256)+G*icos(theta)/16384;
+    if(!leaving && normal<0)leaving=2;
+    if(leaving==2){
+        // Free flight begins at the physical edge, with tangent + lateral
+        // velocity and angular momentum, not a scripted fall or respawn.
+        s32 remain=256-fraction;
+        take_off(c); // record the actual separation position before free flight
+        c->x+=c->vx*remain/256;c->z+=c->vz*remain/256;
+        c->y+=c->vy*remain/256-G*remain*remain/131072;
+        c->vy-=G*remain/256;
+        c->load=-1; // airborne loop departure: no scripted self-righting
+        c->air_pv=clamp_loop(wrap_angle(c->pitch-old_pitch),6000);
+        c->air_rv=clamp_loop(wrap_angle(c->roll-old_roll),6000);
+        c->air_hv=clamp_loop((s16)(c->heading-old_heading),1500);
+        c->yaw_v=0;
         return;
     }
-    if (c->loop_s < 0) {                     // rolled back out of the entry
-        c->mode = CAR_GROUND;
-        c->x = l->x * 256;
-        c->z = (l->z * 256) + c->loop_s;
-        c->y = 0;
-        c->vx = 0; c->vy = 0; c->vz = v;
-        c->heading = 0;
-        if (car_motion_profile == CAR_MOTION_NEWTON) {
-            // Rolling back out of the loop keeps the same tangent, but a
-            // negative velocity. Original motion remains bit-identical.
-            c->vx = (v * l->shift * 256) / len;
-            c->x += (c->loop_s * l->shift * 256) / len;
-            c->heading = iatan2(l->shift, len / 256) * 64;
-        }
-        c->pitch = 0;
+    if(leaving){
+        s32 remain=256-fraction;
+        c->x+=c->vx*remain/256;
+        c->z=l->z*256+v*remain/256;c->y=0;
+        c->vy=0;c->vz=v;c->mode=CAR_GROUND;
+        c->heading=iatan2(v<0?-c->vx:c->vx,iabs(v))*64;
+        c->pitch=c->roll=c->yaw_v=0;c->load=256;
+        if(leaving==1){c->event=EV_LOOP;c->event_a=car_speed(c)*67/2560;}
         return;
     }
-
-    s32 x, y, z;
-    loop_point(theta, &x, &y, &z);
-    c->x = x; c->y = y; c->z = z;
-    c->vx = (v * l->shift * 256) / len;
-    c->vz = (v * icos(theta)) >> 14;
-    c->vy = (v * isin(theta)) >> 14;
-    c->pitch = theta * 256;
-    c->roll = 0;
-    c->bob = 0;
-
-    // Newton's radial support condition: N/m = v^2/R + g*cos(theta).
-    // A negative value would require the track to pull the car inward.
-    s32 bounded = v > 12000 ? 12000 : v < -12000 ? -12000 : v;
-    s32 normal = (bounded * bounded) / (l->radius * 256) + ((G * icos(theta)) >> 14);
-    if (normal < 0) {
-        if (car_motion_profile == CAR_MOTION_NEWTON) {
-            // Ballistic flight at the exact contact point, carrying the
-            // loop tangent velocity with no artificial downward impulse.
-            take_off(c);
-        } else {
-            crash(c, EV_FELL);
-            c->vy -= 400; // unchanged original arcade fall
-        }
-    }
+    c->load=normal*256/(G>0?G:1);
+    if(c->load>768)c->load=768;
 }
 
 static void crash_step(Car *c)
@@ -755,8 +862,154 @@ static void gearbox(Car *c, u16 keys)
     c->rpm += (target - c->rpm) / (target > c->rpm ? 6 : 4);
 }
 
+#ifdef WITH_VRD_SH2_SCENE
+// Constrain ordinary racing motion to the actual sampled native road
+// network, including pit lanes. Do not drive onto a visual mesh roof or
+// change bridge layers at a discontinuity. Deliberate stunt cheats bypass
+// this adapted GBA boundary response.
+static s32 source_contact(s32 slot,s32 x,s32 z,s32 base)
+{
+    s32 h=vrd32x_road_height_near(slot,x>>8,z>>8,base);
+    return h>=0 && iabs(h-base)<=(18<<8)?h:-1;
+}
+// Four outer points of the actual imported Formula silhouette: front
+// wing x=+/-14,z=50 and rear tyres x=+/-22,z=-38. Preserve the native
+// road-layer tolerance. This is footprint clearance, not exact Sega walls.
+static s32 source_footprint(s32 slot,s32 x,s32 z,s32 base,s32 heading)
+{
+    s32 si=isin(heading>>6),co=icos(heading>>6);
+    s32 score=0;
+#ifdef WITH_VRD_RACE_GARAGE
+    const s8 *hull=vrd32x_race_footprint();
+#endif
+    for(s32 i=0;i<4;i++){
+#ifdef WITH_VRD_RACE_GARAGE
+        s32 f=(i&2)?hull[0]:hull[2],r=(i&2)?hull[1]:hull[3];if(i&1)r=-r;
+#else
+        s32 f=(i&2)?-38:50,r=(i&2)?22:14;if(i&1)r=-r;
+#endif
+        score+=source_contact(slot,x+((si*f+co*r)>>6),z+((co*f-si*r)>>6),base)>=0;
+    }
+    return score;
+}
+static s32 footprint_contact(s32 slot,s32 x,s32 z,s32 base,s32 heading,s32 minimum)
+{
+    s32 h=source_contact(slot,x,z,base);
+    if(h<0)return -1;
+    return minimum && source_footprint(slot,x,z,h,heading)<minimum?-1:h;
+}
+s32 car_source_boundary(Car *c,s32 oldx,s32 oldy,s32 oldz,s32 oldmode)
+{
+    s32 slot=vrd32x_study_slot();
+    if(slot<0 || cheat_fly || cheat_hop || cheat_glitch || c->mode==CAR_CRASH || oldmode==CAR_CRASH)return 0;
+    s32 base=vrd32x_road_height_near(slot,oldx>>8,oldz>>8,oldy);
+    if(base<0)return 0; // already off-network (e.g. a disabled stunt cheat): recovery handles it
+    s32 x=c->x,z=c->z;
+    s32 minimum=0;
+    // Check wheel clearance; compare the old pose only near an edge. A
+    // partially supported old pose may still turn back toward the road.
+    if(c->mode==CAR_GROUND && oldmode==CAR_GROUND && (x!=oldx || z!=oldz)){
+        s32 now=source_footprint(slot,x,z,base,c->heading);
+        if(now<4){s32 was=source_footprint(slot,oldx,oldz,base,c->heading);if(was>now)minimum=was;}
+    }
+    s32 dest=footprint_contact(slot,x,z,base,c->heading,minimum);
+#ifdef WITH_VRD_SH2_BARRIERS
+    if(dest>=0 && (x!=oldx||z!=oldz) && c->mode==CAR_GROUND && oldmode==CAR_GROUND &&
+       !sb_valid(c) &&
+       vrd32x_sh2_barrier_overlap(slot,x>>8,dest>>8,z>>8,c->heading) &&
+       !vrd32x_sh2_barrier_overlap(slot,oldx>>8,base>>8,oldz>>8,c->heading)){
+        // Collision on a supported asphalt cell: try tangential sliding
+        // before rejecting the entire step. Keep the source road layer.
+        s32 bx=oldx,bz=oldz,bh=base;
+        s32 hx=footprint_contact(slot,x,oldz,base,c->heading,minimum),hz=footprint_contact(slot,oldx,z,base,c->heading,minimum);
+        if(hx>=0 && vrd32x_sh2_barrier_overlap(slot,x>>8,hx>>8,oldz>>8,c->heading))hx=-1;
+        if(hz>=0 && vrd32x_sh2_barrier_overlap(slot,oldx>>8,hz>>8,z>>8,c->heading))hz=-1;
+        if(hx>=0 && (hz<0||iabs(x-oldx)>=iabs(z-oldz))){bx=x;bh=hx;}
+        else if(hz>=0){bz=z;bh=hz;}
+        else {
+            s32 lo=0,hi=256;
+            for(s32 i=0;i<5;i++){
+                s32 f=(lo+hi)/2,tx=oldx+(x-oldx)*f/256,tz=oldz+(z-oldz)*f/256;
+                s32 th=footprint_contact(slot,tx,tz,base,c->heading,minimum);
+                if(th>=0&&!vrd32x_sh2_barrier_overlap(slot,tx>>8,th>>8,tz>>8,c->heading)){lo=f;bx=tx;bz=tz;bh=th;}else hi=f;
+            }
+        }
+        s32 vx=c->vx,vz=c->vz;
+        if(bx!=x)vx=-vx/8;if(bz!=z)vz=-vz/8;
+        vx=vx*15/16;vz=vz*15/16;
+        s32 hit=iabs(c->vx-vx)+iabs(c->vz-vz);
+        if(sb_valid(c))sb_road_correct(c,bx,bh,bz,vx,0,vz);
+        c->x=bx;c->y=bh;c->z=bz;c->vx=vx;c->vy=0;c->vz=vz;
+        c->bob=c->bob_v=0;c->road_blocked=1;c->skid=1;if(hit>c->hit)c->hit=hit;
+        vrd32x_study_set_height_reference(bh);return 1;
+    }
+#endif
+    if(dest>=0){
+        // A soft-body frame can briefly report ground contact while one
+        // hub rests on a higher neighboring polygon. Bound its body origin
+        // to the selected native road layer without discarding deformation.
+        if(c->mode==CAR_GROUND && (c->y<dest-(4<<8) || c->y>dest+(12<<8))){
+            s32 y=dest,vy=0;
+            if(sb_valid(c))sb_road_correct(c,x,y,z,c->vx,vy,c->vz);
+            c->y=y;c->vy=vy;c->bob=0;c->bob_v=0;
+            vrd32x_study_set_height_reference(y);
+        }
+        return 0;
+    }
+    // Slide on the native edge rather than letting the car jump onto an
+    // unrelated heightfield. Axis fallback retains forward motion along
+    // the wall; bisection preserves a valid last point at diagonal edges.
+    s32 hx=footprint_contact(slot,x,oldz,base,c->heading,minimum),hz=footprint_contact(slot,oldx,z,base,c->heading,minimum);
+    s32 bx=oldx,bz=oldz,bh=base;
+    if(hx>=0 && (hz<0 || iabs(x-oldx)>=iabs(z-oldz))){bx=x;bh=hx;}
+    else if(hz>=0){bz=z;bh=hz;}
+    else {
+        s32 lo=0,hi=256;
+        for(s32 i=0;i<6;i++){
+            s32 f=(lo+hi)/2,tx=oldx+(x-oldx)*f/256,tz=oldz+(z-oldz)*f/256;
+            s32 th=footprint_contact(slot,tx,tz,base,c->heading,minimum);
+            if(th>=0){lo=f;bx=tx;bz=tz;bh=th;}else hi=f;
+        }
+    }
+    s32 vx=c->vx,vz=c->vz;
+    if(bx!=x)vx=-vx/4;
+    if(bz!=z)vz=-vz/4;
+    vx=vx*7/8;vz=vz*7/8;
+    s32 impact=iabs(c->vx-vx)+iabs(c->vz-vz);
+    s32 y=c->y,vy=c->vy;
+    // Preserve real airborne motion; reject a ground/roof snap and keep
+    // suspension/contact at the same source road layer.
+    if(oldmode==CAR_GROUND || iabs(y-bh)>(24<<8)){
+        y=bh;vy=0;c->mode=CAR_GROUND;c->bob=0;c->bob_v=0;
+    }
+    if(sb_valid(c))sb_road_correct(c,bx,y,bz,vx,vy,vz);
+    c->x=bx;c->y=y;c->z=bz;c->vx=vx;c->vy=vy;c->vz=vz;
+    if(impact>c->hit)c->hit=impact;
+    c->skid=1;c->road_blocked=1;
+    vrd32x_study_set_height_reference(c->y);
+    return 1;
+}
+#endif
+
+#ifdef WITH_VRD_RACE_GARAGE
+static void advance_source_wheels(Car *c){
+    s32 kind=-1;
+    if(vrd32x_study_slot()>=0)kind=g_vrd_race_vehicle;
+    else if(!g_track && g_stunt_vehicle>0)kind=g_stunt_vehicle-1;
+    if(kind<0)return;
+    s32 forward=c->mode==CAR_LOOP?c->loop_v:(c->vx*isin(c->heading>>6)+c->vz*icos(c->heading>>6))>>14;
+#ifdef WITH_VRD_NATIVE_SCALE
+    if(vrd32x_study_slot()>=0){c->wheel_phase=(s32)vrd32x_race_wheels_advance((u32)c->wheel_phase,kind,forward);return;}
+#endif
+    c->wheel_phase=(s32)vrd32x_wheels_advance((u32)c->wheel_phase,kind,forward);
+}
+#endif
 void car_step(Car *c, u16 keys)
 {
+#ifdef WITH_VRD_SH2_SCENE
+    s32 oldx=c->x,oldy=c->y,oldz=c->z,oldmode=c->mode;
+    c->road_blocked=0;
+#endif
 #ifdef WITH_VRD_32X_TRACKS
     // Propagate the car's previous actual elevation into the source-based
     // Highland overpass/underpass selector. This avoids collapsing two
@@ -777,9 +1030,19 @@ void car_step(Car *c, u16 keys)
             enter_loop(c, vlong);
             sb_park();
         }
+#ifdef WITH_VRD_SH2_SCENE
+        car_source_boundary(c,oldx,oldy,oldz,oldmode);
+#endif
+#ifdef WITH_VRD_RACE_GARAGE
+        advance_source_wheels(c);
+#endif
+#ifdef WITH_RD_CLASSIC
+        if(car_motion_profile!=CAR_MOTION_RD_CLASSIC || c->mode==CAR_LOOP)
+#endif
         gearbox(c, keys);
         return;
     }
+    if(c->mode==CAR_GROUND || c->mode==CAR_AIR)sb_handoff_velocity(c);
     sb_park();
     switch (c->mode) {
     case CAR_GROUND: ground_step(c, keys); break;
@@ -795,12 +1058,27 @@ void car_step(Car *c, u16 keys)
     if (c->z > ((ext - 16) << 8)) { c->z = (ext - 16) << 8; c->vz = -c->vz / 2; }
     if (c->y > (3000 << 8)) { c->y = 3000 << 8; if (c->vy > 0) c->vy = 0; }
 
+#ifdef WITH_VRD_SH2_SCENE
+    car_source_boundary(c,oldx,oldy,oldz,oldmode);
+#endif
     // Suspension travel settles back to rest.
     c->bob_v -= (c->bob * tn.spring) >> 11;
     c->bob_v -= (c->bob_v * tn.damp) >> 10;
     c->bob += c->bob_v;
     if (c->bob > (8 << 8)) c->bob = 8 << 8;
     if (c->bob < (-(8 << 8))) c->bob = -(8 << 8);
+#ifdef WITH_VRD_RACE_GARAGE
+    advance_source_wheels(c);
+#elif defined(WITH_VRD_SH2_VEHICLES)
+    if(vrd32x_study_slot()>=0
+#ifdef WITH_VRD_STUNT_GARAGE
+       || (!g_track && g_stunt_vehicle>0)
+#endif
+    ){
+        s32 forward=c->mode==CAR_LOOP?c->loop_v:(c->vx*isin(c->heading>>6)+c->vz*icos(c->heading>>6))>>14;
+        c->wheel_phase=(c->wheel_phase+((forward*27)>>8))&1023;
+    }
+#endif
     gearbox(c, keys);
 }
 
@@ -902,16 +1180,39 @@ static void draw_shadow(const Car *c, s32 x, s32 z, s32 h)
     static const s8 shape[6][2] = { { -17, 46 }, { 17, 46 }, { 24, 0 }, { 17, -46 }, { -17, -46 }, { -24, 0 } };
     if (world_in_water(x, z)) return;
     s32 ground = world_height(x, z);
+#ifdef WITH_VRD_SH2_SCENE
+    s32 source_slot=vrd32x_study_slot();
+    if(source_slot>=0){
+        ground=vrd32x_road_height_near(source_slot,x,z,c->y);
+        if(ground<0)return;
+    }
+#endif
     s32 above = (c->y >> 8) - (ground >> 8);
     if (above > 400) return;
     s32 size = 256 - above / 3;
+#ifdef WITH_VRD_NATIVE_SCALE
+    if(source_slot>=0 && vrd32x_native_scale())size=size*3/8;
+#endif
     s32 fx = isin(h), fz = icos(h), flat = 1;
     Vec3 q[6];
     for (s32 i = 0; i < 6; i++) {
         s32 lx = (shape[i][0] * size) >> 8, lz = (shape[i][1] * size) >> 8;
+#ifdef WITH_VRD_NATIVE_SCALE
+        if(source_slot>=0 && vrd32x_native_scale()){
+            const s8 *fp=vrd32x_race_footprint();
+            lz+=(fp[0]+fp[2])/2;
+        }
+#endif
         q[i].x = x + ((lx * fz + lz * fx) >> 14);
         q[i].z = z + ((lz * fz - lx * fx) >> 14);
-        s32 g = g_track ? ground : world_height(q[i].x, q[i].z);   // circuits: flat across the car
+        s32 g = g_track ? ground : world_height(q[i].x, q[i].z);   // legacy circuits: flat across the car
+#ifdef WITH_VRD_SH2_SCENE
+        if(source_slot>=0){
+            g=vrd32x_road_height_near(source_slot,q[i].x,q[i].z,ground);
+            // Do not cast a shadow into the void or onto the other layer.
+            if(g<0 || iabs(g-ground)>(24<<8))return;
+        }
+#endif
         if (g < 0) g = 0;
         q[i].y = (g >> 8) + (g ? 2 : 0);
         if (g) flat = 0;
@@ -927,6 +1228,10 @@ static const u8 rival_mats[RIVAL_COLORS] = { M_STUNT_WHITE, M_BLD2, M_LINE, M_BL
 
 void car_draw_rival(s32 x, s32 y, s32 z, s32 heading, s32 pitch, s32 roll, s32 color, s32 depth)
 {
+#ifdef WITH_VRD_SH2_VEHICLES
+    s32 slot=vrd32x_study_slot();
+    if(slot>=0){s32 matrix[9];car_matrix(heading>>6,pitch,roll,matrix);vrd32x_vehicle_draw(slot,x,y,z,matrix,color,depth);return;}
+#endif
     color %= RIVAL_COLORS;
     u8 *g = rival_faces[color];
     if (!g[0]) {
@@ -957,21 +1262,66 @@ void car_draw_rival(s32 x, s32 y, s32 z, s32 heading, s32 pitch, s32 roll, s32 c
     }
 }
 
+#if defined(WITH_VRD_SH2_VEHICLES) && defined(WITH_VRD_NATIVE_SCALE)
+void car_draw_native_rival(s32 x,s32 y,s32 z,s32 heading,s32 pitch,s32 roll,s32 color,s32 depth)
+{
+    s32 slot=vrd32x_study_slot();
+    if(slot>=0){s32 m[9];car_matrix(heading>>6,pitch,roll,m);vrd32x_vehicle_draw_animated_q8(slot,x*256,y,z*256,m,color,depth,0,0);return;}
+    car_draw_rival(x,y>>8,z,heading,pitch,roll,color,depth);
+}
+#endif
+
 void car_draw(const Car *c, s32 ghost)
 {
     s32 x = c->x >> 8, y = (c->y + c->bob) >> 8, z = c->z >> 8;
     s32 h = c->heading >> 6;
 
-    if (c->mode != CAR_LOOP && !ghost) draw_shadow(c, x, z, h);
+    if (c->mode != CAR_LOOP && !ghost
+#ifdef WITH_RD_MODELS
+        && (rd_slot()<0 || rd_vehicle_kind>=3)
+#endif
+       ) draw_shadow(c, x, z, h);
 
     s32 m[9];
     car_matrix(h, c->pitch >> 8, c->roll >> 8, m);
+#ifdef WITH_RD_MODELS
+    if(rd_slot()>=0 && rd_vehicle_kind<3 && !ghost){rd_player_draw(c,m);return;}
+#endif
     if (ghost) {
         if (!ghost_faces[0]) make_ghost();
         r_mesh(x, y, z, m, &ghost_mesh);
         return;
     }
-    if (sb_valid(c)) {
+#ifdef WITH_VRD_STUNT_GARAGE
+    if(!g_track && g_stunt_vehicle>0){
+        if(c->mode==CAR_GROUND)y=c->y>>8;
+        vrd32x_stunt_draw(g_stunt_vehicle,x,y,z,m,c->steer,c->wheel_phase);return;
+    }
+#endif
+#ifdef WITH_VRD_SH2_VEHICLES
+    s32 slot=vrd32x_study_slot();
+    // Keep the experimental deforming soft-body car on its original mesh.
+    if(slot>=0 && (
+#ifdef WITH_VRD_NATIVE_SCALE
+                   vrd32x_native_scale() ||
+#endif
+                   !sb_valid(c)
+#ifdef WITH_VRD_RACE_GARAGE
+                   || g_vrd_race_vehicle>0
+#endif
+                  )){
+        // The original Formula mesh includes its wheels. Do not apply
+        // the sprung-body bob to the whole car while it is on the road.
+        if(c->mode==CAR_GROUND)y=c->y>>8;
+#ifdef WITH_VRD_NATIVE_SCALE
+        if(vrd32x_native_scale()){
+            vrd32x_vehicle_draw_animated_q8(slot,c->x,c->mode==CAR_GROUND?c->y:c->y+c->bob,c->z,m,-1,0,c->steer,c->wheel_phase);return;
+        }
+#endif
+        vrd32x_vehicle_draw_animated(slot,x,y,z,m,-1,0,c->steer,c->wheel_phase);return;
+    }
+#endif
+    if (sb_valid(c) && c->mode!=CAR_LOOP) {
         sb_draw(c, &car_mesh);
         return;
     }
@@ -981,3 +1331,13 @@ void car_draw(const Car *c, s32 ghost)
     wheel(x, y, z, m, 17, 30);
     r_mesh(x, y, z, m, &car_mesh);
 }
+
+#ifdef WITH_VRD_STUNT_GARAGE
+void car_garage_preview(s32 kind,s32 heading){
+    s32 m[9];car_matrix(heading,0,0,m);
+    if(kind>0){vrd32x_stunt_draw(kind,0,0,0,m,0,0);return;}
+    wheel(0,0,0,m,-17,-30);wheel(0,0,0,m,17,-30);
+    wheel(0,0,0,m,-17,30);wheel(0,0,0,m,17,30);
+    r_mesh(0,0,0,m,&car_mesh);
+}
+#endif

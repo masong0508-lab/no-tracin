@@ -124,7 +124,7 @@ int main(int argc,char **argv)
             car_softbody = 0; car.mode = CAR_AIR; car.y = 1000 * 256; car_g = 0;
         }
         if (argc > 6 && atoi(argv[6])) clock_now = last = 0xffffffffu - STEP_CYCLES;
-        u32 length = step_len[g_opt[OPT_SPEED]] * (g_opt[OPT_SLOWMO] ? 3 : 1);
+        u32 length = sim_step_cycles(g_opt[OPT_SPEED],g_opt[OPT_SLOWMO]);
         u32 elapsed=length * grouping / 100;
         for(int f=0;f<frames;f++) run_frame(&car,0,elapsed);
         printf("CADENCE frame_percent=%d frames=%d expected_steps=%llu actual_steps=%d remainder=%u elapsed=%llu\n",grouping,frames,(unsigned long long)elapsed*frames/length,step_count,acc,(unsigned long long)elapsed*frames);

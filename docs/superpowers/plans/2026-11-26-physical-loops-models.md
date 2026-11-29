@@ -1,0 +1,5 @@
+# Full owner-private baseline continuation
+
+Acceptance: both donor loops must complete continuously by real controller input, with apex and exit wheel contact, no CAR_LOOP or respawn-like pose jumps; preserve free lateral steering. Highland must start on the recovered grid with a valid soft-body chassis. Rendering must preserve default full geometry; an explicitly labeled lower pixel-resolution mode may improve speed. Extract original model-bank geometry and placement records against the authenticated donor; preserve raw colors and flag uncertainty, use original placement translation/rotation for visual integration. Keep original private data and release lock, run matched tests, package only validated candidate. No original donor ROM distributed. Do not claim original dynamic object behavior, exact palette, or 30 FPS without evidence.
+
+Execution: isolate baseline, reproduce failures, test changes, verify full package; self-review because no independent agent is available. Existing city loop remains separate from donor road physics.

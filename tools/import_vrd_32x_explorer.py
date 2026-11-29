@@ -155,11 +155,12 @@ def c_array(ctype,name,items,n=16):
     parts.append('};');return '\n'.join(parts)
 
 
-def packed_height(raw, minimum):
-    """Keep the source plane's 1/32-unit precision in the existing u16 tile."""
+def packed_height(raw, minimum, scale=HEIGHT_DIV):
+    """Store a calibrated height at the selected precision in a u16 tile."""
     if raw is None:
         return 65535
-    return max(8*HEIGHT_DIV, min(800*HEIGHT_DIV, raw-minimum+12*HEIGHT_DIV))
+    height = 12 * scale + int((raw - minimum) * scale / HEIGHT_DIV)
+    return max(8 * scale, min(800 * scale, height))
 
 
 def exact_collision_tris(road, raw_minimum):
@@ -212,7 +213,7 @@ def exact_collision_tris(road, raw_minimum):
     return starts,counts,rows
 
 
-def write_pack(source:bytes,output:Path, *, exact_mesh=False):
+def write_pack(source:bytes,output:Path, *, exact_mesh=False, exact_contacts=True):
     if hashlib.sha256(source).hexdigest()!=ROM_SHA256:
         raise ValueError('32X ROM hash does not match verified US source revision')
     # Validate every original 68000 source pointer and the full cartridge
@@ -224,11 +225,15 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
     output.mkdir(parents=True,exist_ok=True)
     data=['// PRIVATE GENERATED source-ROM-derived road height tiles. Do NOT commit.',
           '// Source SHA256 '+ROM_SHA256,
-          '// Heights are calibrated for study play, not original 32X units.',
-          f'#define VRD_HEIGHT_SCALE {HEIGHT_DIV}',
-          f'#define VRD_SAMPLE_SHIFT {int(math.log2(PIXEL_WORLD))}',
-          f'#define VRD_TILE_SHIFT {int(math.log2(ROAD_SUBDIV))}',
-          f'#define VRD_TILE_AREA {ROAD_SUBDIV*ROAD_SUBDIV}']
+          '// Heights are calibrated for study play, not original 32X units.']
+    height_scale = HEIGHT_DIV if exact_contacts else 1
+    if exact_contacts:
+        data.append(f'#define VRD_HEIGHT_SCALE {height_scale}')
+    data.extend([f'#define VRD_SAMPLE_SHIFT {int(math.log2(PIXEL_WORLD))}',
+                 f'#define VRD_TILE_SHIFT {int(math.log2(ROAD_SUBDIV))}',
+                 f'#define VRD_TILE_AREA {ROAD_SUBDIV*ROAD_SUBDIV}'])
+    contact_metadata = dict(render_sample_pitch_gba=PIXEL_WORLD,
+                            first_match_source_contact_planes=True) if exact_contacts else {}
     routes=['// PRIVATE GENERATED source-ROM-derived approximate staging loops. Do NOT commit.']
     defs=[];lookups=[];heights_all=[];statistics=[];road_bounds=[];previews=[]
     mesh_firsts=[];mesh_counts=[];meshes=[]
@@ -291,9 +296,10 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
             raw_valid.extend(h for h in bridge_samples if h is not None)
         if not raw_valid: raise ValueError('source 32X main road is empty')
         minimum=min(raw_valid)
-        data.append(contact_header(surface, f'vrd_contact_{slot}', minimum))
-        if bridge_surface is not None:
-            data.append(contact_header(bridge_surface, 'vrd_contact_bridge', minimum))
+        if exact_contacts:
+            data.append(contact_header(surface, f'vrd_contact_{slot}', minimum))
+            if bridge_surface is not None:
+                data.append(contact_header(bridge_surface, 'vrd_contact_bridge', minimum))
         # Core correction: the owner cartridge contains a distinct ordered
         # source 68000 X/Z COORDINATE LOOP for each actual named course.
         # Its source scene $898A04 first pointer reaches these points.
@@ -356,7 +362,7 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
             for row in range(ROAD_SUBDIV):
                 for col in range(ROAD_SUBDIV):
                     h=samples[(cy*ROAD_SUBDIV+row)*SIDE+(cx*ROAD_SUBDIV+col)]
-                    sub.append(packed_height(h, minimum))
+                    sub.append(packed_height(h, minimum, height_scale))
             if all(h==65535 for h in sub):chunkmap.append(0)
             else:
                 active.append(cell);chunkmap.append(len(active));tiles+=sub
@@ -369,7 +375,7 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                 for row in range(ROAD_SUBDIV):
                     for col in range(ROAD_SUBDIV):
                         h=bridge_samples[(cy*ROAD_SUBDIV+row)*SIDE+(cx*ROAD_SUBDIV+col)]
-                        sub.append(packed_height(h, minimum))
+                        sub.append(packed_height(h, minimum, height_scale))
                 if all(h==65535 for h in sub): alt_lookup.append(0)
                 else:
                     alt_active.append(cell);alt_lookup.append(len(alt_active));alt_tiling+=sub
@@ -406,9 +412,8 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                                road_tile_count=len(active),valid_sample_pixels=int(mask.sum()),
                                native_collision_triangle_count=len(exact_tris) if exact_mesh else None,
                                sample_subdivision=ROAD_SUBDIV,
-                               collision_sample_pitch_gba=1,
-                               render_sample_pitch_gba=PIXEL_WORLD,
-                               first_match_source_contact_planes=True,
+                               collision_sample_pitch_gba=1 if exact_contacts else PIXEL_WORLD,
+                               **contact_metadata,
                                preview_sampled_road_bounds_gba=list(bounds),
                                preview_is_source_mask_not_skeleton=True,
                                preview_is_exact_rom_bsp=True,
@@ -440,9 +445,10 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                     '{ '+', '.join(map(str, b))+' }' for b in road_bounds) +
                 chr(10) + '};')
     data.append('#define VRD_NATIVE_SCENE 1')
-    data.append('#define VRD_EXACT_CONTACTS 1')
-    data.append('static const VrdContactMap *const vrd_contact_maps[5] = { '+
-                ', '.join(f'&vrd_contact_{slot}' for slot in range(5))+' };')
+    if exact_contacts:
+        data.append('#define VRD_EXACT_CONTACTS 1')
+        data.append('static const VrdContactMap *const vrd_contact_maps[5] = { '+
+                    ', '.join(f'&vrd_contact_{slot}' for slot in range(5))+' };')
     data.append('#define VRD_ROM_RIBBON_MESH 1')
     data.append('static const VrdRoadRibbon *const vrd_native_ribbon_quads[5] = {'+
                 ', '.join(ribbon_names)+' };')
@@ -486,14 +492,17 @@ def main():
     p.add_argument('--rom',type=Path,required=True)
     p.add_argument('--out-dir',type=Path,required=True)
     p.add_argument('--exact-mesh',action='store_true',help='private source BSP collision triangles for close GBA detail')
+    p.add_argument('--sampled-contacts',action='store_true',
+                   help='Use sampled heights and road masks for collision')
     p.add_argument('--samples-per-cell',type=int,choices=(8,16),default=8,
-                   help='Road-rendering samples per tile axis; collision uses every GBA coordinate')
+                   help='Road render sample density, also used with --sampled-contacts')
     a=p.parse_args()
     global SIDE, ROAD_SUBDIV, PIXEL_WORLD
     ROAD_SUBDIV=a.samples_per_cell
     SIDE=64*ROAD_SUBDIV
     PIXEL_WORLD=GAME_WORLD//SIDE
-    report=write_pack(a.rom.read_bytes(),a.out_dir,exact_mesh=a.exact_mesh)
+    report=write_pack(a.rom.read_bytes(),a.out_dir,exact_mesh=a.exact_mesh,
+                      exact_contacts=not a.sampled_contacts)
     print('Private 32X original course road pack:',[(s['slot'],s['route_points'],s['road_tile_count']) for s in report['slots']])
 
 if __name__=='__main__':main()

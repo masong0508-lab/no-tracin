@@ -21,7 +21,13 @@ enum { TRACK_SET_CUSTOM=0, TRACK_SET_ORIGINAL=1,
 #define TRACK_VRD_FIRST 3
 #endif
 #define TRACK_VRD_COUNT 5
-#ifdef WITH_VRD_32X_TRACKS
+#ifdef WITH_RD_SOURCE
+#define TRACK_RD_FIRST (TRACK_VRD_FIRST + TRACK_VRD_COUNT)
+#define TRACK_RD_COUNT 3
+#define TRACK_SET_RD (TRACK_SET_VRD+1)
+#define TRACK_SET_COUNT (TRACK_SET_RD+1)
+#define TRACK_COUNT (TRACK_RD_FIRST+TRACK_RD_COUNT)
+#elif defined(WITH_VRD_32X_TRACKS)
 #define TRACK_SET_COUNT (TRACK_SET_VRD + 1)
 #define TRACK_COUNT (TRACK_VRD_FIRST + TRACK_VRD_COUNT)
 #elif defined(WITH_VR_ORIGINAL_TRACKS)
@@ -97,6 +103,9 @@ s32  track_find(s32 x, s32 z, TrackHit *hit);
 // The four route fields match track_find(), but hit->h is zero instead of
 // elevation. Use this for physics paths that need no height lookup.
 s32  track_find_road(s32 x, s32 z, TrackHit *hit);
+#ifdef WITH_VRD_SH2_SCENE
+s32 track_find_source_road(s32 x,s32 z,s32 y,TrackHit *hit);
+#endif
 // Per-side source asphalt width for optional Genesis originals; the
 // standard/custom tracks keep their existing conservative road width.
 s32  track_native_half_width(s32 seg, s32 signed_lateral);
@@ -112,6 +121,7 @@ s32  track_collide(s32 x, s32 z, s32 radius, s32 *nx, s32 *nz);
 void track_draw(s32 focus_x, s32 focus_z, s32 frame);
 // A point `d` units along the lap (wrapping) and `lat` to the right of the
 // centreline: world position, road height (Q8) and heading (65536 units).
+void track_point_geometry(s32 d,s32 lat,s32 *x,s32 *z,s32 *y,s32 *heading,s32 *hint);
 void track_point(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint);
 // Draws the course outline into the back page (menus).
 void track_map(volatile u16 *page, s32 index, s32 x0, s32 y0, s32 w, s32 h, u8 color, s32 dot_d, u8 dot_color);

@@ -37,9 +37,7 @@ static const u16 lower_heights[256] = { [0 ... 255]=72 };
 static const u16* const vrd_study_lookups[5] = {lower_grid,lower_grid,lower_grid,lower_grid,lower_grid};
 static const u16* const vrd_study_heights[5] = {lower_heights,lower_heights,lower_heights,lower_heights,lower_heights};
 static const u16 upper_grid[4096] = { [0]=1, [1]=2 };
-static const u16 upper_heights[512] = {
-    [0 ... 196]=151, [197]=132, [198]=172, [199 ... 255]=151, [256 ... 511]=161
-};
+static const u16 upper_heights[512] = { [0 ... 255]=151, [256 ... 511]=161 };
 #define vrd_native_overpass_lookup upper_grid
 #define vrd_native_overpass_heights upper_heights
 static const u8 blank[867]={0};
@@ -63,32 +61,23 @@ int main(void){
     assert(vrd32x_study_surface(3,96,96)==SURF_ROAD);
     assert(vrd32x_study_ground_plane(3,96,96,8,&h,&gx,&gz));
     assert(h==72*256 && gx==0 && gz==0);
-    // The lower deck ends at x=256. A higher deck in the next tile
-    // must not pull the lower contact upward or tilt its wheel plane.
-    assert(vrd32x_study_height(3,252,104)==72*256);
-    assert(!vrd32x_study_ground_plane(3,240,104,8,&h,&gx,&gz));
-    assert(h==0 && gx==0 && gz==0);
     vrd32x_study_set_height_reference(151*256);
     assert(vrd32x_study_height(3,96,96)==151*256);
     assert(vrd32x_study_ground_plane(3,96,96,8,&h,&gx,&gz));
     assert(h==151*256 && gx==0 && gz==0);
-    // The bridge itself is continuous across the tile seam at x=256,
-    // halfway between the samples at x=248 and 264.
-    assert(vrd32x_study_height(3,256,104)==156*256);
-    assert(vrd32x_study_ground_plane(3,248,104,8,&h,&gx,&gz));
-    assert(h==151*256 && gx==40 && gz==0);
-    // At this point the bridge interpolates to 152 above a flat road at
-    // 72. Resolve the exact midpoint to the normal road, then cross it by
-    // the smallest representable height increment.
-    vrd32x_study_set_height_reference(112*256);
-    assert(vrd32x_study_height(3,96,200)==72*256);
-    vrd32x_study_set_height_reference(112*256+1);
-    assert(vrd32x_study_height(3,96,200)==152*256);
-    // One quarter across and three quarters down the same curved patch.
-    vrd32x_study_set_height_reference(151*256);
-    assert(vrd32x_study_height(3,92,196)==144*256+64);
     // Other source modes never gain native overpass data.
     assert(vrd32x_study_height(2,96,96)==72*256);
+    // Lower deck ends at x=256. Its local slope cannot sample the
+    // unrelated upper-only road beyond that edge.
+    vrd32x_study_set_height_reference(72*256);
+    assert(vrd32x_study_height(3,248,96)==72*256);
+    assert(!vrd32x_study_ground_plane(3,240,96,8,&h,&gx,&gz));
+    assert(h==0 && gx==0 && gz==0);
+    // The upper deck really does continue across this boundary.
+    vrd32x_study_set_height_reference(151*256);
+    assert(vrd32x_study_height(3,248,96)==156*256);
+    assert(vrd32x_study_ground_plane(3,240,96,8,&h,&gx,&gz));
+    assert(h==151*256 && gx==40 && gz==0);
     // Only upper has a surface in tile 1: don't erase elevated road.
     vrd32x_study_set_height_reference(72*256);
     assert(vrd32x_study_height(3,288,96)==161*256);

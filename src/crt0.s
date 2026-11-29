@@ -17,12 +17,12 @@ _start:
     .fill   2, 1, 0             @ 0xBE reserved
 
 reset:
-    mov     r0, #0x12           @ IRQ mode stack
+    mov     r0, #0xD2           @ IRQ mode stack, IRQ/FIQ masked
     msr     cpsr_c, r0
     ldr     sp, =0x03007FA0
-    mov     r0, #0x1F           @ System mode stack
+    mov     r0, #0xDF           @ System mode stack, IRQ/FIQ masked
     msr     cpsr_c, r0
-    ldr     sp, =0x03007F00
+    ldr     sp, =__stack_top    @ 4 KiB dedicated EWRAM system stack
 
     ldr     r0, =__data_lma     @ copy .data from ROM to IWRAM
     ldr     r1, =__data_start

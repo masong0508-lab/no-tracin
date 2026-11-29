@@ -6,6 +6,7 @@
 
 #include "car.h"
 
+s32 props_free(void); // actual remaining slots
 void props_reset(void);          // lays them out (city only; circuits have none)
 // One more, standing y units up off the ground at (x, z), turned to
 // `heading` (65536 per turn). Returns 0 when there is no room left.

@@ -1,22 +1,30 @@
+# No Tracin — current main
+
+Main now preserves the complete recovered game implementation and the original PR history. Continue verified development directly on main; do not open new pull requests. See [the current continuation report](docs/MAIN_CONTINUATION_20261128.md) and [CODEX_START.md](CODEX_START.md) for build, preservation and verification details.
+
+The complete private Integrated build includes 11 driving courses and six Airborne environments. Classic keeps all 11 driving courses and omits Airborne. Original asset inputs and full ROMs are distributed privately. `make` builds the standard custom-course cartridge; `bash dev.sh build all` builds the complete game when matching private inputs are present.
+
+The historical README follows for reference.
+
+---
+
+## Latest owner-private checkpoint: Original Playable Start & US Traffic Lanes
+
+See [playable-start notes](docs/RD_PLAYABLE_START_20261128.md) for the corrected original post-intro spawn, US traffic lane orientation and verification limits.
+
+## Latest owner-private checkpoint: Road Trace & Playability (2026-11-28)
+
+See [Road Trace notes](docs/RD_ROAD_TRACE_20261128.md) for current changes, options, tested build results, source-start alignment and limitations.
+
+## Latest owner-private pass: 16-car original-course racing
+
+See [full-field accuracy notes](docs/32X_FULL_FIELD_ACCURACY_20261125.md) for the latest source speed table, race tests and remaining limitations.
+
 # No Tracin'
 
 A stunt-driving game for the Game Boy Advance: Race Drivin' (Genesis) mixed with Payback (GBA) and Virtua Racing. You drive a flat-shaded 3D city, Freedom City, with a Stunt Park (a loop, a banked curve and a canal jump), street ramps, tricks, stars to find and cheat codes. The Virtua Edition adds three race circuits in the style of Virtua Racing's courses, an arcade race against seven CPU cars, and a Virtua-style menu.
 
 The standard `notracin.gba` build uses this project's own code and assets. The optional original-course build described below imports course data from a locally supplied Virtua Racing ROM. Source ROMs and generated imported assets are kept outside the tracked source tree.
-
-## Driving the original 32X road surfaces
-
-The private `vr32x-owned` build includes three custom circuits and five Deluxe Free Drive courses. On course select, press L or R to select **32X ORIGINAL ROADS**, choose a course, and press A.
-
-The importer records which original 68000 road plane covers each integer GBA position. The car evaluates that plane at its actual position using the game's vertical calibration. Highland keeps the bridge and underpass separate when staging, driving, and calculating wheel slopes. This change adds about 4.1 MB to the standalone cartridge. The SH-2 scenery and vehicle exporters remain available for private inspection. Their meshes are separate from the gameplay renderer.
-
-To check the built C collision code against the cartridge, run the following from the source checkout after building. The audit follows each closed road at integer GBA positions and checks both source decks at overlaps. It supplies the expected elevation as the deck-selection reference.
-
-```sh
-python3 tools/audit_vrd32x_playable.py --rom "$VR32X_ROM" --build-dir build/vr32x-owned --strict
-```
-
-Against the US cartridge, the default standalone build matched the calibrated source height in all 150,070 checks. This measures road contact. Original lap rules, vehicle handling, animated scenery, and full-race visual parity remain separate work.
 
 ## Latest owner-original 32X source-road build (Nov 22, 2026)
 
@@ -396,3 +404,11 @@ The new five 32X studies also passed 10 additional real mGBA controller
 smoke tests with **Newton Motion** paired independently with **Arcade** and
 **Race Style** handling on all five slots. These do not establish original
 Sega 32X car physics or completed competitive races.
+
+
+## Original Formula vehicle import
+See [vehicle import and verification](docs/32X_ORIGINAL_FORMULA_VEHICLES_20261125.md) and the package BUILD_MANIFEST.json.
+
+
+## Source-geometry camera update
+See [camera protection](docs/32X_SOURCE_CAMERA_PROTECTION.md). The actual static source mesh now protects the chase camera; no map data changed.

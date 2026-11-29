@@ -49,6 +49,7 @@ static s32 iabs(s32 v) { return v < 0 ? -v : v; }
 static s32 clamp(s32 v, s32 lim) { return v > lim ? lim : v < -lim ? -lim : v; }
 
 s32 props_smashed(void) { return smashed; }
+s32 props_free(void) { return MAX_PROPS-nprops; }
 
 // A kind's weight with the physics lab's PROP WEIGHT slider.
 static s32 mass_of(const Kind *k) { s32 m = (k->mass * tn.prop_m) >> 8; return m > 0 ? m : 1; }

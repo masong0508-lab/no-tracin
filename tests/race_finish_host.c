@@ -19,6 +19,8 @@ s32 world_ground_plane(s32 x, s32 z, s32 r, s32 *h, s32 *gx, s32 *gz)
 void loop_point(s32 theta, s32 *x, s32 *y, s32 *z)
 { (void)theta; *x = *y = *z = 0; assert(0 && "Circuit cannot enter city loop"); }
 void sound_play(s32 sound) { (void)sound; }
+// Renderer is linked through the shared IWRAM section; no draw is expected.
+void hspan(volatile u16 *p,s32 count,u32 value) { (void)p; (void)count; (void)value; assert(0 && "Finish fixture must not render"); }
 void game_message(const char *a, const char *b, s32 palette, s32 steps)
 { (void)a; (void)b; (void)palette; (void)steps; messages++; }
 void save_blob(u32 magic, u32 at, const void *data, u32 size)

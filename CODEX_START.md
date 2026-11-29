@@ -1,0 +1,48 @@
+# Continue No Tracin from current main
+
+The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md` and `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
+
+## Complete private game
+
+Extract the latest `NoTracin_Main_Recovery_2026-11-28.zip` and open its `NoTracin-Main` folder. Alternatively, clone current main and add the matching `PrivateBuildData`, `Donors` and `Recovery` folders from that checkpoint. Integrated contains 11 driving courses and six Airborne environments. Classic retains all 11 driving courses without Airborne. The optional Genesis/SVP bank remains in source but is not enabled in these two builds.
+
+Use Bash, a host C compiler, GNU binutils (`nm`), Clang/LLD/LLVM objcopy 17 and Python 3.11 or newer. Verified complete builds use LLVM 17.0.6. Install dependencies in a virtual environment:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-codex.txt
+bash dev.sh verify
+bash dev.sh build all
+bash dev.sh test
+bash dev.sh smoke integrated
+bash dev.sh smoke classic
+```
+
+Outputs are `build/integrated/NoTracin_Original_SH2_Maps.gba` and `build/classic/NoTracin_Original_SH2_Maps.gba`. Preserve the original reference ROMs in `ROMs/`. Complete builds verify private hashes, 142 linked sizes, 50 feature symbols, the ROM limit and memory reservations.
+
+For actual audio checks, install mGBA 0.10.5 headers and library. If outside system locations, set `MGBA_INCLUDE_DIR`, `MGBA_LIBRARY_DIR` and the runtime library path. Choose a fresh output directory:
+
+```sh
+python3 tools/run_mgba_private_checks.py \
+  --rom build/integrated/NoTracin_Original_SH2_Maps.gba \
+  --elf build/integrated/notracin.elf \
+  --rd-manifest PrivateBuildData/racedrivin_manifest.json \
+  --out Evidence/new-integrated-audio
+```
+
+Repeat for Classic. The tool records stereo PCM, controller traces and hashes. Full course playthroughs and physical hardware measurements remain separate tasks.
+
+## Public checkout and GitHub
+
+The public repository includes implementation, tools, tests and historical documentation. It excludes original cartridges, extracted assets, music and complete private ROMs. With GNU ARM GCC/binutils and the Python dependencies installed, run `make test` and `make -j2` for the standard custom-course cartridge. Private tests explicitly skip absent inputs. A standard build does not establish that the complete game was built.
+
+The tracked root `notracin.gba` is only the standard cartridge. Fetch current main before editing, preserve later commits, validate changes and push without force. Confirm the remote SHA and exact-head Actions results. Do not create another repository or pull request. CI uses `git archive HEAD` to exclude private directories and untracked generated inputs.
+
+## Preservation and checkpoints
+
+The lock contains 57 core, seven Airborne and three music entries: all 64 original inputs are unchanged and three extracted fixtures were added. All 641 original project files were recovered, including Stunt Garage and Map Fidelity. The private checkpoint includes their inventory and preservation audit.
+
+`Recovery/RECOVERED_RELEASE.md` and its manifests document the earlier release. `bash dev.sh snapshot` applies only to an untouched original archive; edited current source is expected to differ. Use `bash dev.sh verify` for current input preservation.
+
+Keep `Historical`, `Extraction`, `Audio`, `Previews`, `Evidence`, `Recovery/MasterAssets` and the separate master recovery ZIP. Save a private checkpoint before long validation, then refresh it with the delivered source commit, ROM hashes, commands, evidence and limitations. A workspace restart occurred during this continuation; rebuilding the restored production source reproduced both finalized ROM hashes.

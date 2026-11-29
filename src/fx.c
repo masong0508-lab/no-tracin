@@ -223,8 +223,10 @@ void fx_draw_ground(void)
 void fx_draw_sprites(void)
 {
     // Project, then emit nearest first so near puffs cover far ones.
-    s16 order[MAX_PARTICLES], sx[MAX_PARTICLES], sy[MAX_PARTICLES], rad[MAX_PARTICLES];
-    s32 depth[MAX_PARTICLES], n = 0;
+    // Scratch is frame-local in use, but not recursive; keep it off IWRAM stack.
+    static s16 order[MAX_PARTICLES] EWRAM_BSS, sx[MAX_PARTICLES] EWRAM_BSS, sy[MAX_PARTICLES] EWRAM_BSS, rad[MAX_PARTICLES] EWRAM_BSS;
+    static s32 depth[MAX_PARTICLES] EWRAM_BSS;
+    s32 n = 0;
     for (s32 i = 0; i < MAX_PARTICLES; i++) {
         const Particle *p = &parts[i];
         if (p->age == 255) continue;

@@ -20,6 +20,7 @@ s16 track_pitch[256];
 const u32 g_vr_original_pack_version = 1;
 #endif
 s32 car_g = 35, car_grip = 38, car_power = 28000, car_crashes = 1;
+s32 car_physics_profile;
 s32 cheat_fly, cheat_hop, cheat_glitch;
 static s32 next_distance, projection_available;
 

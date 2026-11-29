@@ -1,5 +1,8 @@
 // DMG sound: everything here is register pokes, updated once per physics step.
 #include "sound.h"
+#ifdef WITH_SOURCE_MUSIC
+#include "source_music.h"
+#endif
 
 #define REG_SND1SWEEP (*(volatile u16 *)0x04000060)
 #define REG_SND1CNT   (*(volatile u16 *)0x04000062)
@@ -14,6 +17,7 @@
 #define REG_SNDDMGCNT (*(volatile u16 *)0x04000080)
 #define REG_SNDDSCNT  (*(volatile u16 *)0x04000082)
 #define REG_SNDSTAT   (*(volatile u16 *)0x04000084)
+#define REG_SNDBIAS (*(volatile u16 *)0x04000088)
 #define WAVE_RAM      ((volatile u16 *)0x04000090)
 
 #define RESTART 0x8000
@@ -50,11 +54,50 @@ static s32 noise_left, noise_prio, wind_on, overtone_on, squeal_vol;
 static s32 engine_vol, engine_on, prev_mode, lope;
 static u32 seed = 99;
 static s32 mode_no_engine;
+#if defined(WITH_RD_SOURCE) && defined(WITH_SOURCE_MUSIC)
+#include "rd_surface.h"
+#include "rd_cow_trigger.h"
+#ifdef WITH_RD_ORIGINAL_COW
+#include "rd_cow_original.h"
+#else
+#include "rd_cow_sfx.h"
+#endif
+#define COW_DMA_SRC (*(volatile u32 *)0x040000BC)
+#define COW_DMA_DST (*(volatile u32 *)0x040000C0)
+#define COW_DMA_CTL (*(volatile u32 *)0x040000C4)
+#define COW_FIFO (*(volatile u32 *)0x040000A0)
+#define COW_TIMER (*(volatile u32 *)0x04000100)
+static u8 cow_latched,cow_active,cow_muted;
+static u32 cow_started;
+static u32 cow_clock(void){u32 h,l,c;do{h=REG_GAME_THI;l=REG_GAME_TLO;c=REG_GAME_THI;}while(h!=c);return (h<<16)|l;}
+static void cow_stop(void){
+    if(cow_active&&!music_active()){COW_DMA_CTL=0;COW_TIMER=0;REG_SNDDSCNT=0x0802;REG_SNDDSCNT=2;}
+    cow_active=0;
+}
+static void cow_step(const Car *c){
+    if(cow_active&&(music_active()||cow_clock()-cow_started>=RD_COW_SAMPLES*1024u))cow_stop();
+    s32 slot=rd_slot();
+    cow_latched&=rd_cow_mask(slot,c->x>>8,c->y>>8,c->z>>8,156);
+    u8 near=rd_cow_mask(slot,c->x>>8,c->y>>8,c->z>>8,105);
+    if(cow_muted||cow_active||music_active()||!(near&~cow_latched))return;
+    cow_latched|=near;COW_DMA_CTL=0;COW_TIMER=0;REG_SNDDSCNT=0x0B06;REG_SNDDSCNT=0x0306;
+    const u32 *p=(const u32 *)rd_cow_pcm;for(s32 i=0;i<8;i++)COW_FIFO=*p++;
+    COW_DMA_SRC=(u32)(unsigned long)p;COW_DMA_DST=0x040000A0;COW_DMA_CTL=0xB6400004;
+    cow_started=cow_clock();cow_active=1;COW_TIMER=0x0080FC00;
+}
+#endif
 
 void sound_mode(s32 mode)
 {
-    REG_SNDDMGCNT = mode == 2 ? 0xFF00 : 0xFF77;
-    mode_no_engine = mode != 0;
+    REG_SNDDMGCNT = mode == 2 ? 0 : 0xFF77;
+#ifdef WITH_SOURCE_MUSIC
+    music_set_mute(mode==2);
+#endif
+#if defined(WITH_RD_SOURCE) && defined(WITH_SOURCE_MUSIC)
+    cow_muted=mode==2;if(cow_muted)cow_stop();
+#endif
+    mode_no_engine = mode;
+    if(mode==2){jingle=0;jingle_left=0;noise_left=wind_on=0;REG_SND4CNT=0;REG_SND4FREQ=RESTART;sound_silence();}
     if (mode_no_engine && !jingle) { REG_SND1CNT = 0; REG_SND1FREQ = RESTART; overtone_on = 0; }
 }
 
@@ -66,6 +109,9 @@ static s32 rnd(s32 n)
 
 void sound_init(void)
 {
+    // Explicit reset of DAC bias and mixer for BIOS-skip and warm boots.
+    REG_SNDSTAT = 0;
+    REG_SNDBIAS = 0x0200;
     REG_SNDSTAT = 0x0080;          // master enable first
     REG_SNDDMGCNT = 0xFF77;        // all four channels, both sides, full volume
     REG_SNDDSCNT = 0x0002;         // DMG mix at 100%
@@ -76,10 +122,13 @@ void sound_init(void)
         15, 14, 12, 10, 9, 8, 7, 6, 5, 5, 4, 4, 3, 3, 2, 2,
         11, 10, 9, 8, 7, 6, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0,
     };
-    REG_SND3SEL = 0x0040;          // play bank 1 so the CPU can fill bank 0
-    for (s32 i = 0; i < 8; i++) {
-        const u8 *w = &wave[i * 4];
-        WAVE_RAM[i] = ((w[0] << 4) | w[1]) | (((w[2] << 4) | w[3]) << 8);
+    // Fill both banks with the same waveform before enabling the DAC.
+    for(s32 bank=0;bank<2;bank++){
+        REG_SND3SEL = bank ? 0x0040 : 0;
+        for (s32 i = 0; i < 8; i++) {
+            const u8 *w = &wave[i * 4];
+            WAVE_RAM[i] = ((w[0] << 4) | w[1]) | (((w[2] << 4) | w[3]) << 8);
+        }
     }
     REG_SND3SEL = 0x0000;          // 32 samples from bank 0, channel off for now
     sound_silence();
@@ -87,6 +136,9 @@ void sound_init(void)
 
 void sound_silence(void)
 {
+#if defined(WITH_RD_SOURCE) && defined(WITH_SOURCE_MUSIC)
+    cow_stop();cow_latched=0;
+#endif
     REG_SND3SEL = 0x0000;
     REG_SND2CNT = 0;
     REG_SND2FREQ = RESTART;
@@ -94,6 +146,7 @@ void sound_silence(void)
     engine_on = 0;
     overtone_on = 0;
     squeal_vol = 0;
+    REG_SND4CNT=0;REG_SND4FREQ=RESTART;noise_left=wind_on=0;
 }
 
 static void noise(s32 prio, s32 steps, u32 env, u32 freq)
@@ -106,8 +159,10 @@ static void noise(s32 prio, s32 steps, u32 env, u32 freq)
     REG_SND4FREQ = freq | RESTART;
 }
 
+static void step_jingle(void);
 void sound_play(s32 sfx)
 {
+    if(mode_no_engine==2)return;
     const u8 *j = 0;
     switch (sfx) {
     case SFX_CRASH:    noise(4, 110, ENV(15, 0, 7), (6 << 4) | 5); return;
@@ -130,6 +185,7 @@ void sound_play(s32 sfx)
     jingle = j;
     jingle_left = 0;
     overtone_on = 0;
+    step_jingle(); // Menu sounds must begin even with no physics steps.
 }
 
 static void step_jingle(void)
@@ -153,22 +209,12 @@ static void step_jingle(void)
     }
 }
 
-void sound_step(const Car *c)
+static void step_engine(const Car *c)
 {
-    step_jingle();
-    if (noise_left > 0) noise_left--;
-
-    // Impacts from the car's own telemetry.
-    if (c->mode == CAR_CRASH && prev_mode != CAR_CRASH)
-        sound_play(c->crash_kind == EV_SPLASH ? SFX_SPLASH : SFX_CRASH);
-    else if (c->landed > 1000) sound_play(SFX_BIG_LAND);
-    else if (c->landed > 300)  sound_play(SFX_LAND);
-    if (c->hit > 260) sound_play(SFX_SCRAPE);
-    prev_mode = c->mode;
-
     // Engine: pitch follows the revs; louder on the throttle.
     if (c->mode == CAR_CRASH || mode_no_engine) {
         if (engine_on) { REG_SND3SEL = 0; engine_on = 0; }
+        if(overtone_on&&!jingle){REG_SND1CNT=0;REG_SND1FREQ=RESTART;overtone_on=0;}
     } else {
         s32 rpm = c->rpm < 600 ? 600 : c->rpm;
         s32 n = 2048 - 983040 / rpm + rnd(5) - 2;
@@ -198,6 +244,40 @@ void sound_step(const Car *c)
             }
         }
     }
+
+}
+// Replays deliberately do not run the live effects/cow trigger or physics.
+// Render only the recorded engine state; seeking/pausing stops it instantly.
+void sound_replay_step(const Car *c,s32 paused)
+{
+    jingle=0;jingle_left=0;
+    if(paused||mode_no_engine||c->mode==CAR_CRASH){
+        if(engine_on)REG_SND3SEL=0;
+        REG_SND1CNT=0;REG_SND1FREQ=RESTART;engine_on=overtone_on=0;
+        return;
+    }
+    step_engine(c);
+}
+
+void sound_menu_tick(void){step_jingle();}
+
+void sound_step(const Car *c)
+{
+    step_jingle();
+#if defined(WITH_RD_SOURCE) && defined(WITH_SOURCE_MUSIC)
+    cow_step(c);
+#endif
+    if (noise_left > 0) noise_left--;
+
+    // Impacts from the car's own telemetry.
+    if (c->mode == CAR_CRASH && prev_mode != CAR_CRASH)
+        sound_play(c->crash_kind == EV_SPLASH ? SFX_SPLASH : SFX_CRASH);
+    else if (c->landed > 1000) sound_play(SFX_BIG_LAND);
+    else if (c->landed > 300)  sound_play(SFX_LAND);
+    if (c->hit > 260) sound_play(SFX_SCRAPE);
+    prev_mode = c->mode;
+
+    step_engine(c);
 
     // Tyres: a wobbling squeal while sliding or spinning up.
     s32 speed = car_speed(c), want = 0;

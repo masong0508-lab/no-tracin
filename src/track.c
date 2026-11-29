@@ -3,6 +3,7 @@
 // bridges and scenery.
 #include "track.h"
 #include "world.h"
+#include "rd_surface.h"
 
 #include "tracks_data.h"
 #ifdef WITH_VRD_32X_TRACKS
@@ -33,14 +34,27 @@ const TrackDef g_tracks[TRACK_COUNT] = {
 #ifdef WITH_VRD_32X_TRACKS
     VRD32X_STUDY_TRACK_DEFS
 #endif
+#ifdef WITH_RD_SOURCE
+    , { .name="SPEED & STUNT", .level="GENESIS ROADS", .count=0, .lap=1, .scene=SCENE_MOUNTAINS },
+    { .name="SUPER STUNT", .level="GENESIS ROADS", .count=0, .lap=1, .scene=SCENE_MOUNTAINS },
+    { .name="AUTOCROSS", .level="GENESIS ROADS", .count=0, .lap=1, .scene=SCENE_MOUNTAINS },
+#endif
 };
 
 const TrackDef *g_track;
 
 const char *track_set_name(s32 set)
 {
+#ifdef WITH_RD_SOURCE
+    if(set==TRACK_SET_RD)return "RACE DRIVIN ROADS";
+#endif
 #ifdef WITH_VRD_32X_TRACKS
-    if (set == TRACK_SET_VRD) return "32X ORIGINAL ROADS";
+    if (set == TRACK_SET_VRD) return
+#ifdef WITH_VRD_SH2_SCENE
+        "32X ORIGINAL MAPS";
+#else
+        "32X ORIGINAL ROADS";
+#endif
 #endif
 #ifdef WITH_VR_ORIGINAL_TRACKS
     if (set == TRACK_SET_ORIGINAL) return "VR ORIGINALS";
@@ -128,15 +142,19 @@ static inline s32 barrier(const TrackPt *p)
 
 // Race progress, traffic and surfaces need the nearest road, not height.
 // Avoid the original-course height-plane division on those hot paths.
-s32 track_find_road(s32 x, s32 z, TrackHit *hit)
+#if defined(__arm__)
+IWRAM_CODE
+#endif
+static s32 find_road(s32 x,s32 z,s32 use_height,s32 y,TrackHit *hit)
 {
+    if(rd_slot()>=0)return 0;
     const TrackDef *t = g_track;
     if (x < 0 || z < 0 || x >= TRACK_WORLD || z >= TRACK_WORLD) return 0;
     s32 cell = (z >> TRACK_CELL_SHIFT) * TRACK_GRID + (x >> TRACK_CELL_SHIFT);
     s32 n = t->cell_count[cell];
     if (!n) return 0;
     const u8 *list = &t->cell_list[t->cell_first[cell]];
-    s32 best = 0x7FFFFFFF, bi = 0, bt = 0, bcx = 0, bcz = 0;
+    s32 best = 0x7FFFFFFF, bi = -1, bt = 0, bcx = 0, bcz = 0;
     for (s32 k = 0; k < n; k++) {
         const TrackPt *p = &t->pts[list[k]];
         s32 vx = x - p->x, vz = z - p->z;
@@ -145,16 +163,46 @@ s32 track_find_road(s32 x, s32 z, TrackHit *hit)
         if (a > p->len) a = p->len;
         s32 cx = vx - ((p->ux * a) >> 14), cz = vz - ((p->uz * a) >> 14);
         s32 d = cx * cx + cz * cz;
+        // The optional vertical term only increases the squared distance.
+        // Skip its ROM reads for candidates that cannot beat the incumbent.
+        if(d>=best)continue;
+        if(use_height){
+            const TrackPt *q=&t->pts[(list[k]+1==t->count)?0:list[k]+1];
+            s32 h=p->y+(((q->y-p->y)*a*inv_len[list[k]])>>16);
+            s32 dy=y-h;
+            if(iabs(dy)>48)continue;
+            // Distinguish Highland's upper/lower path and the adjacent pit
+            // lanes at equal X/Z. No 2D-only progress through an overpass.
+            d+=dy*dy*4;
+        }
         if (d < best) { best = d; bi = list[k]; bt = a; bcx = cx; bcz = cz; }
     }
+    if(bi<0)return 0;
     const TrackPt *p = &t->pts[bi];
     hit->seg = bi;
     hit->along = bt;
-    hit->dist = isqrt(best);
+    hit->dist = isqrt(bcx*bcx+bcz*bcz);
     hit->lat = (bcx * p->uz - bcz * p->ux) >= 0 ? hit->dist : -hit->dist;
     hit->h = 0; // Unused by this projection-only API.
     return 1;
 }
+
+s32 track_find_road(s32 x,s32 z,TrackHit *hit){return find_road(x,z,0,0,hit);}
+#ifdef WITH_VRD_SH2_SCENE
+s32 track_find_source_road(s32 x,s32 z,s32 y,TrackHit *hit)
+{
+    if(find_road(x,z,1,y,hit))return 1;
+    // A real jump can exceed the ordinary route-height search radius.
+    // Extend navigation only above a single supported physical deck; never
+    // infer a connection between the two Highland levels or alter collision.
+    s32 slot=vrd32x_study_slot();
+    if(slot<0)return 0;
+    s32 h=vrd32x_road_height_near(slot,x,z,0);
+    if(h<0 || y<=h/256 || y-h/256>96)return 0;
+    if(slot==3 && vrd32x_road_height_near(slot,x,z,800*256)!=h)return 0;
+    return find_road(x,z,1,h/256,hit) && hit->dist<=track_half_width(hit->seg)+20;
+}
+#endif
 
 s32 track_find(s32 x, s32 z, TrackHit *hit)
 {
@@ -181,6 +229,9 @@ s32 track_find(s32 x, s32 z, TrackHit *hit)
 
 s32 track_height(s32 x, s32 z)
 {
+#ifdef WITH_RD_SOURCE
+    if(rd_slot()>=0)return rd_ground_height(rd_slot(),x,z);
+#endif
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
     if(study>=0) return vrd32x_study_height(study,x,z);
@@ -201,6 +252,7 @@ s32 track_height(s32 x, s32 z)
 
 void track_gradient(s32 x, s32 z, s32 *gx, s32 *gz)
 {
+    if(rd_slot()>=0){*gx=*gz=0;return;}
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
     if(study>=0) {
@@ -228,6 +280,7 @@ void track_gradient(s32 x, s32 z, s32 *gx, s32 *gz)
 
 s32 track_ground_plane(s32 x, s32 z, s32 r, s32 *h0, s32 *gx, s32 *gz)
 {
+    if(rd_slot()>=0){*h0=*gx=*gz=0;return 0;}
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
     if(study>=0) return vrd32x_study_ground_plane(study,x,z,r,h0,gx,gz);
@@ -252,6 +305,9 @@ s32 track_ground_plane(s32 x, s32 z, s32 r, s32 *h0, s32 *gx, s32 *gz)
 // its neighbours are tried, which is much cheaper than a full search.
 s32 track_height_near(s32 seg, s32 x, s32 z)
 {
+#ifdef WITH_RD_SOURCE
+    if(rd_slot()>=0)return rd_ground_height(rd_slot(),x,z);
+#endif
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
     if(study>=0) return vrd32x_study_height(study,x,z);
@@ -283,6 +339,7 @@ s32 track_height_near(s32 seg, s32 x, s32 z)
 
 s32 track_surface(s32 x, s32 z)
 {
+    if(rd_slot()>=0)return SURF_ROAD;
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
     if(study>=0) return vrd32x_study_surface(study,x,z);
@@ -298,6 +355,7 @@ s32 track_surface(s32 x, s32 z)
 
 s32 track_collide(s32 x, s32 z, s32 radius, s32 *nx, s32 *nz)
 {
+    if(rd_slot()>=0){*nx=*nz=0;return 0;}
 #ifdef WITH_VRD_32X_TRACKS
     // Exploratory drive does not invent walls at as-yet-unverified boundaries.
     if(vrd32x_study_slot()>=0){*nx=*nz=0;return 0;}
@@ -321,9 +379,17 @@ s32 track_collide(s32 x, s32 z, s32 radius, s32 *nx, s32 *nz)
     return pen;
 }
 
-void track_point(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint)
+#ifdef WITH_VRD_SH2_ROUTE_CACHE
+#include "vrd32x_route_cache.h"
+#include "vrd32x_route_cache_data.h"
+#endif
+IWRAM_CODE void track_point_geometry(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint)
 {
     const TrackDef *t = g_track;
+#ifdef WITH_VRD_SH2_ROUTE_CACHE
+    s32 slot=t-g_tracks-TRACK_VRD_FIRST;
+    if((u32)slot<5){vrd_fast_apply(vrd_fast_pose(slot,d),lat,x,z,y,heading,hint);return;}
+#endif
     while (d < 0) d += t->lap;
     while (d >= t->lap) d -= t->lap;
     s32 i = hint ? *hint : 0;
@@ -346,20 +412,34 @@ void track_point(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint
     *x = p->x + ((p->ux * a) >> 14) + ((rx * lat) >> 14);
     *z = p->z + ((p->uz * a) >> 14) + ((rz * lat) >> 14);
     *y = (p->y * 256) + (((q->y - p->y) * f) >> 8);
+    s32 dh = (s16)(q->heading - p->heading);
+    *heading = (u16)(p->heading + ((dh * (f >> 4)) >> 12));
+}
+
+void track_point(s32 d,s32 lat,s32 *x,s32 *z,s32 *y,s32 *heading,s32 *hint)
+{
+    track_point_geometry(d,lat,x,z,y,heading,hint);
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
-    if(study>=0) *y = vrd32x_study_height_at_reference(study,*x,*z,*y);
+    if(study>=0) {
+#ifdef WITH_VRD_SH2_SCENE
+        *y=vrd32x_study_height_near(study,*x,*z,*y);
+#else
+        *y=vrd32x_study_height_at_reference(study,*x,*z,*y);
+#endif
+    }
 #endif
 #ifdef WITH_VR_ORIGINAL_TRACKS
     s32 original = original_course();
     if (original >= 0) *y = vr_original_height(original, *x, *z);
 #endif
-    s32 dh = (s16)(q->heading - p->heading);
-    *heading = (u16)(p->heading + ((dh * (f >> 4)) >> 12));
 }
 
 void track_load(s32 index)
 {
+#ifdef WITH_RD_SOURCE
+    rd_current_slot=index>=TRACK_RD_FIRST && index<TRACK_COUNT?index-TRACK_RD_FIRST:-1;
+#endif
     if (index < 0 || index >= TRACK_COUNT) {
         g_track = 0;
         r_set_scene(SCENE_CITY);
@@ -367,6 +447,7 @@ void track_load(s32 index)
     }
     const TrackDef *t = &g_tracks[index];
     g_track = t;
+    if(rd_slot()>=0){r_set_scene(t->scene);return;}
     for (s32 i = 0; i < t->count; i++) {
         const TrackPt *a = &t->pts[i ? i - 1 : t->count - 1], *b = &t->pts[i];
         s32 x = a->uz + b->uz, z = -a->ux - b->ux;
@@ -731,7 +812,12 @@ static s16 vis_depth[MAX_VIS] EWRAM_BSS;
 #define EX(i, off) (pts[i].x + ((nrx[i] * (off)) >> 14))
 #define EZ(i, off) (pts[i].z + ((nrz[i] * (off)) >> 14))
 
-IWRAM_CODE static void draw_strip(const TrackPt *pts, s32 a, s32 b, s32 o0, s32 o1, s32 ya, s32 yb, u8 color)
+#ifdef WITH_VRD_SH2_SCENE
+#define LEGACY_HOT
+#else
+#define LEGACY_HOT IWRAM_CODE
+#endif
+LEGACY_HOT static void draw_strip(const TrackPt *pts, s32 a, s32 b, s32 o0, s32 o1, s32 ya, s32 yb, u8 color)
 {
     const XPt *pa = xget(pts, a), *pb = xget(pts, b);
     Vec3 q[4];
@@ -743,7 +829,7 @@ IWRAM_CODE static void draw_strip(const TrackPt *pts, s32 a, s32 b, s32 o0, s32 
 }
 
 // A strip from (o0, y0) to (o1, y1) across the road at both ends (embankments).
-IWRAM_CODE static void draw_slope(const TrackPt *pts, s32 a, s32 b, s32 oa0, s32 ya0, s32 oa1, s32 ya1,
+LEGACY_HOT static void draw_slope(const TrackPt *pts, s32 a, s32 b, s32 oa0, s32 ya0, s32 oa1, s32 ya1,
                                   s32 ob0, s32 yb0, s32 ob1, s32 yb1, u8 color)
 {
     const XPt *pa = xget(pts, a), *pb = xget(pts, b);
@@ -837,7 +923,7 @@ static s32 seg_end(s32 a, s32 depth)
     return b >= t->count ? b - t->count : b;
 }
 
-IWRAM_CODE static void draw_segment(s32 a, s32 depth)
+LEGACY_HOT static void draw_segment(s32 a, s32 depth)
 {
     const TrackDef *t = g_track;
     const TrackPt *pts = t->pts;
@@ -975,6 +1061,9 @@ static void draw_segment_faces(s32 a, s32 depth)
 
 void track_draw(s32 focus_x, s32 focus_z, s32 frame)
 {
+#ifdef WITH_RD_SOURCE
+    s32 rd=rd_slot();if(rd>=0){rd_draw(rd,focus_x,focus_z);return;}
+#endif
     const TrackDef *t = g_track;
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
@@ -1084,6 +1173,9 @@ static void map_pixel(volatile u16 *page, s32 x, s32 y, u8 c)
 void track_map(volatile u16 *page, s32 index, s32 x0, s32 y0, s32 w, s32 h, u8 color, s32 dot_d, u8 dot_color)
 {
     if (index < 0 || index >= TRACK_COUNT) return;
+#ifdef WITH_RD_SOURCE
+    if(index>=TRACK_RD_FIRST){rd_map(index-TRACK_RD_FIRST,page,x0,y0,w,h,color,dot_color);return;}
+#endif
     const TrackDef *t = &g_tracks[index];
 #ifdef WITH_VRD_32X_TRACKS
     if(index>=TRACK_VRD_FIRST){

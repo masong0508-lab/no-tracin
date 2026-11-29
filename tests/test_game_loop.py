@@ -27,8 +27,7 @@ class GameLoopTests(unittest.TestCase):
         end = source.index("        label_timer -= steps;", start)
         (work / "main_loop_body.inc").write_text(source[start:end])
         constant = re.search(r"^#define STEP_CYCLES[^\n]+", source, re.M).group()
-        lengths = re.search(r"    static const u32 step_len\[3\][^\n]+", source).group()
-        (work / "game_loop_settings.inc").write_text(constant + "\n" + lengths + "\n")
+        (work / "game_loop_settings.inc").write_text('#include "sim_clock.h"\n' + constant + "\n")
         header = work / "gba_host.h"
         header.write_text((ROOT / "src/gba.h").read_text().replace('target("arm"), ', ""))
         cls.binary = work / "game_loop"
@@ -76,10 +75,10 @@ class GameLoopTests(unittest.TestCase):
     def test_timeout_brakes_on_the_next_step(self):
         self.check_boundary("timeover")
 
-    def test_fractional_time_survives_the_four_step_limit(self):
+    def test_fractional_time_survives_the_shared_step_limit(self):
         for speed in range(3):
             for slowmo in (0, 1):
-                for percent in (100, 310, 350, 375, 390, 400):
+                for percent in (100, 310, 350, 375, 390, 400, 510, 750, 975, 990, 1000):
                     with self.subTest(speed=speed, slowmo=slowmo, percent=percent):
                         output = self.run_case("cadence", percent, 1000, speed, slowmo, 1)
                         fields = dict(word.split("=") for word in output.split()[1:])
@@ -89,10 +88,10 @@ class GameLoopTests(unittest.TestCase):
         for speed in range(3):
             for slowmo in (0, 1):
                 with self.subTest(speed=speed, slowmo=slowmo):
-                    output = self.run_case("cadence", 410, 1000, speed, slowmo, 1)
+                    output = self.run_case("cadence", 1010, 1000, speed, slowmo, 1)
                     fields = dict(word.split("=") for word in output.split()[1:])
-                    self.assertEqual(int(fields["actual_steps"]), 4000)
-                    # Four-step overload discards only whole steps, never the fraction.
+                    self.assertEqual(int(fields["actual_steps"]), 10000)
+                    # Ten-step overload discards only whole steps, never the fraction.
                     lengths = (280896, 280896 * 10 // 13, 280896 * 4 // 3)
                     interval = lengths[speed] * (3 if slowmo else 1)
                     self.assertEqual(int(fields["remainder"]),

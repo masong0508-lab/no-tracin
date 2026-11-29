@@ -3,8 +3,10 @@ ENTRY(_start)
 MEMORY {
     rom   : ORIGIN = 0x08000000, LENGTH = 32M
     iwram : ORIGIN = 0x03000000, LENGTH = 32K - 0x100
-    ewram : ORIGIN = 0x02000000, LENGTH = 256K
+    ewram : ORIGIN = 0x02000000, LENGTH = 252K  /* reserve upper 4 KiB for system stack */
 }
+__stack_bottom = 0x0203F000;
+__stack_top = 0x02040000;
 SECTIONS {
     .text : {
         KEEP(*(.crt0))
@@ -34,5 +36,7 @@ SECTIONS {
         . = ALIGN(4);
         __ewram_end = .;
     } > ewram
+    ASSERT(__ewram_end <= __stack_bottom, "EWRAM data overlaps system stack")
+    ASSERT(__bss_end <= 0x03007B00, "IWRAM data overlaps exception stack reserve")
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.attributes) *(.comment) }
 }

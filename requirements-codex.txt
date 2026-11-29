@@ -1,0 +1,6 @@
+# Python versions verified in recovery environment (Python 3.11+ required).
+numpy==2.3.5
+scipy==1.17.0
+scikit-image==0.26.0
+networkx==3.6.1
+Pillow==12.3.0

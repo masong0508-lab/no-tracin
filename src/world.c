@@ -322,7 +322,7 @@ void world_dyn_clear(void)
 
 s32 world_dyn_add(s32 kind, s32 x, s32 z, s32 angle, s32 half_w, s32 half_l, s32 h0, s32 h1)
 {
-    if (feature_count >= MAX_FEATURES) return 0;
+    if (feature_count >= MAX_FEATURES || feature_count-static_count >= MAX_DYN) return 0;
     Dyn *d = &dyn[feature_count - static_count];
     Feature *f = &features[feature_count++];
     s32 fx = isin(angle), fz = icos(angle);
@@ -852,7 +852,12 @@ static __attribute__((noinline)) void draw_placed(s32 i)
     world_draw_dyn(f->type - F_DRAMP, d->cx, d->cz, d->angle, d->hw, d->hl, f->h0, f->h1);
 }
 
-IWRAM_CODE static void queue_feature(s32 i)
+#ifdef WITH_VRD_SH2_SCENE
+#define LEGACY_HOT
+#else
+#define LEGACY_HOT IWRAM_CODE
+#endif
+LEGACY_HOT static void queue_feature(s32 i)
 {
     const WorldFace *w = &world_faces[feat_face_first[i]];
     for (s32 k = feat_face_count[i]; k > 0; k--, w++) {
@@ -865,7 +870,7 @@ IWRAM_CODE static void queue_feature(s32 i)
 
 // The sidewalk and the paved lot as one quad (the buildings stand on it),
 // with a lawn on a plaza.
-IWRAM_CODE static void draw_block_ground(s32 bx, s32 bz)
+LEGACY_HOT static void draw_block_ground(s32 bx, s32 bz)
 {
     s32 x0 = bx * BLOCK + ROAD_HALF, x1 = (bx + 1) * BLOCK - ROAD_HALF;
     s32 z0 = bz * BLOCK + ROAD_HALF, z1 = (bz + 1) * BLOCK - ROAD_HALF;
@@ -926,7 +931,7 @@ static __attribute__((noinline)) void paint_street(s32 line, s32 focus, s32 acro
 #define MAX_SHOWN ((2 * RANGE_MAX + 1) * (2 * RANGE_MAX + 1))
 static u8 shown[MAX_SHOWN][2] EWRAM_BSS;
 
-IWRAM_CODE void world_draw(s32 focus_x, s32 focus_z)
+LEGACY_HOT void world_draw(s32 focus_x, s32 focus_z)
 {
     if (g_track) { track_draw(focus_x, focus_z, g_frames); return; }
     s32 shown_count = 0;

@@ -1,0 +1,650 @@
+[
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 0,
+    "model": 2,
+    "motion": 2,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 0,
+    "motion": 2,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 1,
+    "motion": 2,
+    "look": 80,
+    "damp": 12,
+    "deadzone": 1
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 2,
+    "motion": 2,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 2,
+    "deadzone": 1
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 0,
+    "model": 2,
+    "motion": 2,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 1
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 1,
+    "motion": 2,
+    "look": 100,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 3
+  },
+  {
+    "handling": 1,
+    "slot": 1,
+    "model": 2,
+    "motion": 2,
+    "look": 80,
+    "damp": 12,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 1
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 1
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 0,
+    "model": 2,
+    "motion": 2,
+    "look": 100,
+    "damp": 2,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 0,
+    "motion": 0,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 1
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 0,
+    "motion": 2,
+    "look": 80,
+    "damp": 2,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 1,
+    "motion": 1,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 1,
+    "motion": 2,
+    "look": 100,
+    "damp": 12,
+    "deadzone": 5
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
+    "motion": 0,
+    "look": 80,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 1
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
+    "motion": 2,
+    "look": 100,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 2,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 8,
+    "deadzone": 1
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 2,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 2,
+    "motion": 0,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 5
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 2,
+    "motion": 2,
+    "look": 60,
+    "damp": 2,
+    "deadzone": 3
+  }
+]

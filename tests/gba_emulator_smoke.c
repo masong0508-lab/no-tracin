@@ -39,7 +39,8 @@ static void run(unsigned frames, unsigned keys)
 
 static uint32_t read32(uint32_t address) { return core->busRead32(core, address); }
 static unsigned read8(uint32_t address) { return core->busRead8(core, address); }
-static void tap(unsigned key) { run(12, key); run(30, 0); }
+/* Options repeat begins after twelve held polls. A short press selects once. */
+static void tap(unsigned key) { run(4, key); run(30, 0); }
 
 static unsigned long long pixel_hash(void)
 {
@@ -96,6 +97,8 @@ int main(int argc, char **argv)
     uint32_t motion_addr = argc == 12 ? strtoul(argv[11], NULL, 16) : 0;
     if (physics >= 0 && (physics >= 4 || !options_addr || !model_addr)) return 2;
     if (motion >= 0 && (motion >= 2 || !options_addr || !motion_addr)) return 2;
+    // This legacy selector starts from the custom group. Full SH2 cartridges
+    // default to Deluxe; use their private controller harness instead.
     // Deluxe follows the three custom tracks in the standalone build,
     // or the six custom and Genesis tracks in the combined build.
     if (original < 0 || original > 2 || course_index < 0 ||
@@ -128,7 +131,8 @@ int main(int argc, char **argv)
         for (int i = 0; i < 5; ++i) tap(KEY_DOWN);
         tap(KEY_A); run(60, 0);
         if (physics >= 0) {
-            tap(KEY_DOWN); // First option: Handling.
+            // Drive tab rows: Physics Lab, Motion Physics, Handling.
+            tap(KEY_DOWN); tap(KEY_DOWN);
             for (int i = 0; i < physics; ++i) tap(KEY_RIGHT);
             shot(argv[4], "handling_options");
             unsigned selected = read8(options_addr + 14);
@@ -140,8 +144,8 @@ int main(int argc, char **argv)
             printf("PASS: independent handling profile %d\n", physics);
         }
         if (motion >= 0) {
-            tap(KEY_DOWN); // Second option: Motion Physics.
-            if (physics < 0) tap(KEY_DOWN);
+            if (physics >= 0) tap(KEY_UP); // Handling -> Motion Physics.
+            else tap(KEY_DOWN);            // Physics Lab -> Motion Physics.
             for (int i = 0; i < motion; ++i) tap(KEY_RIGHT);
             shot(argv[4], "motion_options");
             unsigned selected = read8(options_addr + 15);

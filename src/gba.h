@@ -16,6 +16,19 @@ typedef signed int     s32;
 #define REG_TM1CNT    (*(volatile u32 *)0x04000104)
 #define REG_TM0D      (*(volatile u16 *)0x04000100)
 #define REG_TM1D      (*(volatile u16 *)0x04000104)
+#ifdef WITH_SOURCE_MUSIC
+// Timers 0/1 are available for Direct Sound; the game clock stays a
+// full-rate cascaded 32-bit clock on timers 2/3.
+#define REG_GAME_TLO_CNT (*(volatile u32 *)0x04000108)
+#define REG_GAME_THI_CNT (*(volatile u32 *)0x0400010C)
+#define REG_GAME_TLO (*(volatile u16 *)0x04000108)
+#define REG_GAME_THI (*(volatile u16 *)0x0400010C)
+#else
+#define REG_GAME_TLO_CNT REG_TM0CNT
+#define REG_GAME_THI_CNT REG_TM1CNT
+#define REG_GAME_TLO REG_TM0D
+#define REG_GAME_THI REG_TM1D
+#endif
 #define REG_KEYINPUT  (*(volatile u16 *)0x04000130)
 #define PAL_BG        ((volatile u16 *)0x05000000)
 #define VRAM_PAGE0    ((volatile u16 *)0x06000000)
@@ -94,9 +107,17 @@ typedef struct { s32 x, y, z; } Vec3;
 typedef struct {
     s32 x, y, z;       // world position
     s32 yaw, pitch;    // 1024-unit angles; positive pitch looks down
+    s32 roll;          // camera-local bank; zero for external cameras
 } Camera;
 
+extern s32 r_camera_roll;
 void r_init(void);
+void r_set_half_lines(s32 enable);
+#ifdef WITH_PRESENTATION
+void r_style_set(s32 style,s32 dither);
+extern u8 r_graphics_style,r_dither_mode;
+#endif
+extern s32 r_half_pending, g_present_half;
 enum { THEME_DAY, THEME_SUNSET, THEME_NIGHT, THEME_SYNTHWAVE, THEME_GAMEBOY, THEME_COUNT };
 void r_init_palette(s32 theme, u16 paint);
 void r_set_paint(u16 paint);
@@ -111,6 +132,11 @@ void r_ground(const Vec3 *v, s32 n, u8 color);
 // The same with vertices already in camera space (see r_xform).
 void r_ground_cam(const Vec3 *cv, s32 n, u8 color);
 void r_xform(s32 x, s32 y, s32 z, Vec3 *out);          // world point to camera space
+#if defined(WITH_RD_SCALE_PRECISION) || defined(WITH_VRD_NATIVE_SCALE)
+// Subunit camera transform for owner-private source models. Both input
+// and output are Q4 world coordinates; round only at polygon submission.
+void r_xform_q4(s32 x,s32 y,s32 z,Vec3 *out);
+#endif
 void r_xform_dir(s32 dx, s32 dy, s32 dz, Vec3 *out);   // world direction (Q14) to camera space
 // A solid polygon, depth-sorted and drawn by r_flush. Vertices clockwise
 // as seen from the side that should be visible.
@@ -118,6 +144,9 @@ void r_xform_dir(s32 dx, s32 dy, s32 dz, Vec3 *out);   // world direction (Q14) 
 #define RF_SURFACE   2   // something you drive on: sorts behind objects resting on it
 #define RF_DECAL     4   // lies on a surface (a shadow): sorts just in front of it
 void r_face(const Vec3 *v, s32 n, u8 color, u32 flags);
+#ifdef WITH_RD_ROAD_PRECISION
+void r_rd_road_face(const Vec3 *v,u16 residual,u8 color);
+#endif
 // Axis-aligned box with shading per side (top brightest).
 void r_box(s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 material);
 // Box transformed by a Q14 3x3 matrix m (columns: local x, y, z axes) and

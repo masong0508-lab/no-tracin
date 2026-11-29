@@ -1,0 +1,3 @@
+# Full private release preservation
+
+Use the owner-private Recovered Complete package as the baseline for further game development, not a source-only GitHub PR checkout. Preserve the earlier Source Animation archive, Extraction/, private input data, all feature flags and the existing release lock. For a deliberate replacement, document the exact old and new SHA-256, explain why, and verify runtime behavior. Keep source ROMs and derived original game data private. Never silently substitute a reduced-content build. See the package README and Evidence/Recovery/preservation-audit.json for this recovery's specific scope and limitations.

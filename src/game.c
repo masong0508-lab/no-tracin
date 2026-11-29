@@ -186,6 +186,9 @@ static const Gate gates[4] = {
 typedef struct { s16 x, y, z, h, p, r; } Sample;
 static Sample rec[GHOST_MAX] EWRAM_BSS;
 static Sample best[GHOST_MAX] EWRAM_BSS;
+#ifdef WITH_PRESENTATION
+void *game_replay_storage(u32 *size){*size=sizeof(rec);return rec;}
+#endif
 static s32 rec_count, best_count;
 static s32 prev_x, prev_z, last_gate;
 

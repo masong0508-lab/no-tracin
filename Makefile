@@ -112,8 +112,11 @@ vr32x-original-bsp-evidence:
 	@test -n "$(VR32X_ROM)" || (echo 'Supply VR32X_ROM="/path/to/Virtua Racing Deluxe 32X (U).bin"' >&2; exit 2)
 	python3 tools/export_vrd32x_exact_bsp.py --rom "$(VR32X_ROM)" --out-dir build/vrd32x-bsp --obj
 
-# Owner-private 32X-only GBA (3 customs + 5 authenticated ROM source road
-# studies); build with the owner's exact original ROM, never commit it.
+# Owner-private 32X-only playable bundle: three No Tracin' customs and five
+# authentic-ROM-derived BSP road free-drives (eight environments total).
+# The donor original ROM is NEVER copied into Git or output packages.
+# No Genesis/SVP donor required; to include the three Genesis originals use
+# vr-deluxe-study (11 environments) when both original cartridges exist.
 VR32_BUILD := build/vr32x-owned
 VR32_DETAIL ?= 16
 VR32_EXACT ?= 0

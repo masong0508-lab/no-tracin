@@ -9,8 +9,14 @@
 void vrd32x_study_set_height_reference(s32 world_height_q8);
 s32 vrd32x_study_slot(void);  // -1 unless an optional 32X study is selected
 s32 vrd32x_study_height(s32 slot, s32 x, s32 z);  // Q8
-// Route staging selects a deck using the interpolated source route elevation.
-s32 vrd32x_study_height_at_reference(s32 slot,s32 x,s32 z,s32 reference_q8);
+// Native road height in Q8, zero outside the road, using the caller's deck reference.
+s32 vrd32x_study_height_at_reference(s32 slot,s32 x,s32 z,s32 ref_q8);
+#ifdef WITH_VRD_SH2_SCENE
+s32 vrd32x_road_height_near(s32 slot,s32 x,s32 z,s32 ref_q8); // -1 outside native road
+void vrd32x_road_gradient_near(s32 slot,s32 x,s32 z,s32 ref_q8,s32 *gx,s32 *gz);
+s32 vrd32x_visual_ground(s32 slot,s32 x,s32 z);
+s32 vrd32x_study_height_near(s32 slot,s32 x,s32 z,s32 ref_q8);
+#endif
 s32 vrd32x_study_surface(s32 slot, s32 x, s32 z);
 s32 vrd32x_study_ground_plane(s32 slot,s32 x,s32 z,s32 r,s32 *h,s32 *gx,s32 *gz);
 void vrd32x_study_draw(s32 slot,s32 focus_x,s32 focus_z,s32 frame);

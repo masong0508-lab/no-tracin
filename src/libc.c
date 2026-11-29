@@ -17,7 +17,22 @@ void *memcpy(void *dst, const void *src, size_t n)
     return dst;
 }
 
-// Freestanding LLVM EABI aggregate-copy aliases. GCC remains on memcpy.
-void __aeabi_memcpy(void *dst,const void *src,size_t n){ memcpy(dst,src,n); }
-void __aeabi_memcpy4(void *dst,const void *src,size_t n){ memcpy(dst,src,n); }
-void __aeabi_memcpy8(void *dst,const void *src,size_t n){ memcpy(dst,src,n); }
+// Clang/LLVM freestanding ARM EABI emits these tiny aliases for aggregate
+// copies. GCC uses the memcpy symbol above. Keep all aliases allocation-free.
+void __aeabi_memcpy(void *dst, const void *src, size_t n)
+{
+    memcpy(dst, src, n);
+}
+void __aeabi_memcpy4(void *dst, const void *src, size_t n)
+{
+    memcpy(dst, src, n);
+}
+void __aeabi_memcpy8(void *dst, const void *src, size_t n)
+{
+    memcpy(dst, src, n);
+}
+// Required by Clang for the optional Airborne aggregate initialization.
+void __aeabi_memclr4(void *dst, size_t n)
+{
+    memset(dst, 0, n);
+}

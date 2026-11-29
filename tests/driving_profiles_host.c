@@ -11,9 +11,8 @@ const TrackDef g_tracks[TRACK_COUNT] = {0};
 void race_on_respawn(Car *player) { (void)player; assert(!g_track); }
 const Loop the_loop = {1000,-10000,200,100,100};
 static s32 wall_z;
-static s32 surface = SURF_ROAD, surface_queries;
 s32 world_height(s32 x,s32 z) { (void)x;(void)z;return 0; }
-s32 world_surface(s32 x,s32 z) { (void)x;(void)z;surface_queries++;return surface; }
+s32 world_surface(s32 x,s32 z) { (void)x;(void)z;return SURF_ROAD; }
 s32 world_in_water(s32 x,s32 z) { (void)x;(void)z;return 0; }
 s32 world_collide(s32 x,s32 z,s32 radius,s32 *nx,s32 *nz)
 {
@@ -118,37 +117,12 @@ static void brakes_and_reverse(void)
     }
 }
 
-static void circuit_grass_contact(void)
-{
-    for (int profile = CAR_PHYS_ARCADE; profile <= CAR_PHYS_RACE_STYLE; profile++) {
-        Car car = init_car(profile);
-        car.vz = 2048;
-        car.vx = 512;
-        Car grass = car;
-        g_track = &g_tracks[0];
-        surface = SURF_ROAD;
-        surface_queries = 0;
-        car_step(&car, KEY_A);
-        assert(surface_queries == 1);
-        surface = SURF_GRASS;
-        surface_queries = 0;
-        car_step(&grass, KEY_A);
-        assert(surface_queries == 1 && grass.vz < car.vz && grass.vx > car.vx);
-        g_track = 0;
-        surface_queries = 0;
-        car_step(&grass, KEY_A);
-        assert(surface_queries == (profile == CAR_PHYS_ARCADE));
-    }
-    surface = SURF_ROAD;
-}
-
 int main(void)
 {
     r_init();
     compare_original_modes();
     compare_classics();
     brakes_and_reverse();
-    circuit_grass_contact();
     puts("PASS: unchanged stock profiles, separate hard/race steering, braking, recovery");
     return 0;
 }

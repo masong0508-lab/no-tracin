@@ -4,9 +4,77 @@
 // The backdrop is a sky gradient with a distant skyline and hazy ground.
 #include "gba.h"
 #include "sintab.h"
+#ifdef WITH_RD_SCENE_RUNTIME
+#include "rd_surface.h"
+#include "racedrivin_materials.h"
+static s32 rd_palette_active;
+static inline __attribute__((always_inline)) s32 rd_native_color(u32 color){return rd_palette_active && color>=104 && color<176;}
+#else
+#define rd_native_color(color) 0
+#endif
+#ifdef WITH_PRESENTATION
+u8 r_graphics_style EWRAM_BSS,r_dither_mode EWRAM_BSS;
+void r_style_set(s32 style,s32 dither){r_graphics_style=style<4?style:0;r_dither_mode=dither<3?dither:0;}
+#endif
+#ifdef WITH_PRESENTATION
+#ifdef WITH_VRD_SH2_SCENE
+static s32 source_palette_active;
+#endif
+static __attribute__((noinline)) u32 raster_pair(u32 color){
+#else
+static inline __attribute__((always_inline)) u32 raster_pair(u32 color){
+#endif
+#ifdef WITH_RD_SCENE_RUNTIME
+    if(rd_native_color(color)){
+#ifdef WITH_PRESENTATION
+        if(r_dither_mode==1 || (r_graphics_style>=2 && !r_dither_mode))return color*0x01010101u;
+#endif
+        return rd_material_pair[color-104];
+    }
+#endif
+#ifdef WITH_PRESENTATION
+    // A blend between adjacent shades only where the engine palette owns
+    // both entries. Do not reinterpret original source palette indices.
+    if(r_dither_mode==2 && color<104 && (color&3)<3 &&
+#ifdef WITH_VRD_SH2_SCENE
+       !source_palette_active &&
+#endif
+#ifdef WITH_RD_SCENE_RUNTIME
+       !rd_palette_active &&
+#endif
+       (color/4==M_ASPHALT || color/4==M_GRASS || color/4==M_WATER)){
+        return (color | ((color+1)<<8))*0x00010001u;
+    }
+#endif
+    return color*0x01010101u;
+}
+#ifdef WITH_VRD_SH2_SCENE
+#include "vrd32x_study.h"
+#include "vrd32x_sh2_scene.h"
+#ifdef WITH_VRD_SH2_VEHICLES
+#include "vrd32x_vehicle.h"
+#endif
+#ifndef WITH_PRESENTATION
+static s32 source_palette_active;
+#endif
+#ifdef WITH_VRD_STUNT_GARAGE
+static s32 stunt_palette_active;
+void r_stunt_vehicle_palette(s32 kind){
+    stunt_palette_active=kind>0 && kind<STUNT_VEHICLE_COUNT;
+    if(stunt_palette_active)vrd32x_stunt_palette(kind);
+}
+#endif
+#ifdef WITH_VRD_SH2_BACKGROUND
+#include "vrd32x_background_data.h"
+#endif
+#endif
 
 #define NEAR      24       // near clip plane in world units
+#ifdef WITH_VRD_SH2_SCENE
+#define MAX_FACES 640
+#else
 #define MAX_FACES 320
+#endif
 #define MAXV      6        // a quad clipped by the near plane has at most 5
 #define BUCKETS   512      // depth buckets, 8 units each
 #define SUB       12       // fixed-point bits for edge walking
@@ -28,10 +96,13 @@ typedef struct {
     u8  n, color;
 } Face;
 
-static Face faces[MAX_FACES];
-static s16  heads[BUCKETS];
+static Face faces[MAX_FACES] EWRAM_BSS;
+// Reading two bucket heads at once lets the ARM skip empty depth ranges.
+// A union keeps both views aligned and avoids strict-aliasing violations.
+static union { s16 entry[BUCKETS]; u32 packed[BUCKETS/2]; } bucket_heads;
+#define heads bucket_heads.entry
 static s32  face_count;
-s32 r_faces_free(void) { return MAX_FACES - face_count; }
+IWRAM_CODE s32 r_faces_free(void) { return MAX_FACES - face_count; }
 s32 r_far = FAR_MENU, r_far_min = FAR_MENU, r_far_max = FAR_MENU;
 s32 r_fog1 = FOG1_TRACK, r_fog2 = FOG2_TRACK;
 
@@ -46,20 +117,50 @@ void r_set_far(s32 far_min, s32 far_max, s32 fog1, s32 fog2)
 }
 
 static volatile u16 *target;
-static s32 cam_x, cam_y, cam_z;
-static s32 cy_cos, cy_sin, cp_cos, cp_sin;
+static s32 half_lines;
+s32 r_half_pending;
+void r_set_half_lines(s32 enable){
+#ifdef WITH_PRESENTATION
+    if(r_graphics_style>=2)enable=0;
+#endif
+    half_lines=enable!=0;
+}
+// The vehicle batch reuses these exact per-frame camera values; no per-vertex call.
+// Layout also lets the compiler load the constants into a local register set.
+s32 cam_x, cam_y, cam_z;
+s32 cy_cos, cy_sin, cp_cos, cp_sin;
+s32 r_camera_roll;
+static s32 bank_sin,bank_cos=16384;
+static __attribute__((noinline)) void bank_view(Vec3 *p){
+    s32 x=p->x,y=p->y;
+    if(x>=-65535 && x<=65535 && y>=-65535 && y<=65535){
+        p->x=(x*bank_cos-y*bank_sin)>>14;
+        p->y=(x*bank_sin+y*bank_cos)>>14;
+    }else{
+        p->x=(s32)(((long long)x*bank_cos-(long long)y*bank_sin)>>14);
+        p->y=(s32)(((long long)x*bank_sin+(long long)y*bank_cos)>>14);
+    }
+}
 
 static u16 recip[RECIPS] EWRAM_BSS;           // (FOCAL << 12) / z
 static u32 inv_dy[1024] EWRAM_BSS;           // 65536 / dy, for edge slopes
 static u16 pano[PANO_H][PANO_W / 2] EWRAM_BSS;  // skyline, row 0 just above the horizon
 
 extern void hspan(volatile u16 *p, s32 count, u32 value);
+#ifdef __arm__
+extern void hspan_rows(volatile u16 *row, const s16 *left, s32 x, s32 slope, s32 rows, u32 pair);
+extern void hspan_rows_half(volatile u16 *row, const s16 *left, s32 x, s32 slope, s32 rows, u32 pair);
+extern void hspan_rows_fine(volatile u16 *row, const s16 *left, s32 x, s32 slope, s32 rows, u32 pair);
+#ifdef WITH_PRESENTATION
+extern void hspan_rows_pixel(volatile u16 *row, const s16 *left, s32 x, s32 slope, s32 rows, u32 pair, s32 rotate);
+#endif
+#endif
 
 s32 isin(s32 a) { return sintab[a & 1023]; }
 s32 icos(s32 a) { return sintab[(a + 256) & 1023]; }
 
 // atan(i / 256) in 1024-unit angles, i = 0..256.
-static u8 atan_tab[257];
+static u8 atan_tab[257] EWRAM_BSS;
 
 s32 iatan2(s32 y, s32 x)
 {
@@ -71,10 +172,16 @@ s32 iatan2(s32 y, s32 x)
     return y < 0 ? -a : a;
 }
 
+#ifndef __arm__
 s32 isqrt(u32 v)
 {
-    u32 r = 0, bit = 1u << 30;
-    while (bit > v) bit >>= 2;
+    u32 r = 0, bit = v < (1u<<16) ? (1u<<14) : (1u<<30);
+    // Find the highest power of four <= v with a fixed short search.
+    // The restoring square root below is unchanged.
+    if(v<(bit>>8))bit>>=8;
+    if(v<(bit>>4))bit>>=4;
+    if(v<(bit>>2))bit>>=2;
+    if(v<bit)bit>>=2;
     while (bit) {
         if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; }
         else r >>= 1;
@@ -82,6 +189,7 @@ s32 isqrt(u32 v)
     }
     return r;
 }
+#endif // ARM uses the identical restoring square root in fill.s.
 
 static u32 rng_state = 12345;
 static s32 scene;
@@ -194,8 +302,11 @@ void r_init(void)
 // (dx << SUB) / dy without a division for common heights.
 static inline __attribute__((always_inline)) s32 edge_slope(s32 dx, s32 dy)
 {
-    if (dy < 1024)
-        return (s32)(((long long)dx * inv_dy[dy]) >> (16 - SUB));
+    // Projection clamps each endpoint to +/-32000. For dy>=2 the
+    // reciprocal is at most 32768, so the signed product fits 32 bits.
+    // dy=1 is exactly dx*4096 (no table fetch or widening multiply).
+    if (dy == 1) return dx * (1 << SUB);
+    if (dy < 1024) return (dx * (s32)inv_dy[dy]) >> (16 - SUB);
     return (dx * (1 << SUB)) / dy;
 }
 
@@ -225,6 +336,9 @@ void r_init_palette(s32 theme, u16 paint)
     const u8 *t = themes[theme];
     const s32 HAZE_R = t[0], HAZE_G = t[1], HAZE_B = t[2];
     cur_theme = theme;
+#ifdef WITH_VRD_STUNT_GARAGE
+    stunt_palette_active=0;
+#endif
     static const u16 base[M_COUNT] = {
         [M_SKY]      = RGB15(14, 20, 30),
         [M_ASPHALT]  = RGB15(11, 11, 13),
@@ -281,12 +395,18 @@ void r_init_palette(s32 theme, u16 paint)
                       scene == SCENE_HIGHLAND ? highland :
                       scene == SCENE_DESERT ? desert : 0;
     static const s32 scale[4] = { 32, 26, 20, 14 };
+#ifdef WITH_PRESENTATION
+    static const s32 remaster_scale[4]={32,28,23,18};
+    const s32 *shading=r_graphics_style==3?remaster_scale:scale;
+#else
+    const s32 *shading=scale;
+#endif
     for (s32 m = 0; m < M_COUNT; m++) {
         u16 bc = m == M_CAR ? paint : (over && over[m]) ? over[m] : base[m];
         if (m != M_LINE && m != M_FIRE) bc = tint(bc, t);   // road paint and fire stay bright
         s32 r = bc & 31, g = (bc >> 5) & 31, b = (bc >> 10) & 31;
         for (s32 s = 0; s < 4; s++) {
-            s32 sr = r * scale[s] / 32, sg = g * scale[s] / 32, sb = b * scale[s] / 32;
+            s32 sr = r * shading[s] / 32, sg = g * shading[s] / 32, sb = b * shading[s] / 32;
             PAL_BG[m * 4 + s] = RGB15(sr, sg, sb);
             PAL_BG[FOG1_BASE + m * 4 + s] = mix(sr, sg, sb, HAZE_R, HAZE_G, HAZE_B, 13);
         }
@@ -321,11 +441,37 @@ void r_init_palette(s32 theme, u16 paint)
         }
     }
     for (s32 i = 0; i < 8; i++) PAL_BG[COLOR(M_HUD, 0) + i] = ui[i];
+#ifdef WITH_VRD_SH2_SCENE
+    // Retain all 104 engine/HUD colors and 22 sky slots. Imported source
+    // RGB555 colors use the otherwise fog-only slots, with no remapping loss.
+    s32 count; const u16 *colors=vrd32x_sh2_colors(vrd32x_study_slot(),&count);
+    source_palette_active=colors!=0;
+    if(colors) {
+        for(s32 i=0;i<count;i++) PAL_BG[FOG1_BASE+i]=colors[i];
+#ifdef WITH_VRD_SH2_VEHICLES
+        vrd32x_vehicle_palette(vrd32x_study_slot(),paint);
+#endif
+#ifdef WITH_VRD_SH2_BACKGROUND
+        s32 slot=vrd32x_study_slot();
+        for(s32 i=0;i<bg_count[slot];i++)PAL_BG[bg_pal[slot][i][0]]=bg_pal[slot][i][1];
+#endif
+    }
+#endif
+#ifdef WITH_RD_SCENE_RUNTIME
+    rd_palette_active=rd_slot()>=0;
+    if(rd_palette_active){
+        for(s32 i=0;i<72;i++)PAL_BG[104+i]=rd_material_blend[i];
+        for(s32 i=0;i<16;i++)PAL_BG[176+i]=rd_material_cram[i];
+    }
+#endif
 }
 
 // Repaint just the car (for the rainbow paint job).
 void r_set_paint(u16 paint)
 {
+#ifdef WITH_VRD_SH2_VEHICLES
+    if(source_palette_active)vrd32x_vehicle_paint(paint);
+#endif
     const u8 *t = themes[cur_theme];
     static const s32 scale[4] = { 32, 26, 20, 14 };
     u16 bc = tint(paint, t);
@@ -333,6 +479,12 @@ void r_set_paint(u16 paint)
     for (s32 s = 0; s < 4; s++) {
         s32 sr = r * scale[s] / 32, sg = g * scale[s] / 32, sb = b * scale[s] / 32;
         PAL_BG[M_CAR * 4 + s] = RGB15(sr, sg, sb);
+        #ifdef WITH_VRD_SH2_SCENE
+        if(!source_palette_active)
+#endif
+#ifdef WITH_RD_SCENE_RUNTIME
+        if(!rd_palette_active)
+#endif
         PAL_BG[FOG1_BASE + M_CAR * 4 + s] = mix(sr, sg, sb, t[0], t[1], t[2], 13);
     }
 }
@@ -340,9 +492,20 @@ void r_set_paint(u16 paint)
 // Distance haze in three bands; colors past the near set are left alone.
 static inline __attribute__((always_inline)) u32 fog(u32 c, s32 depth)
 {
+#ifdef WITH_RD_SCENE_RUNTIME
+    if(rd_palette_active)return c;
+#endif
+    #ifdef WITH_VRD_SH2_SCENE
+    if(source_palette_active)return c;
+#endif
     if (c >= FOG1_BASE) return c;
     if (depth > r_fog2) return FOG2_BASE + (c >> 2);
-    if (depth > r_fog1) return c + FOG1_BASE;
+    if (depth > r_fog1) {
+#ifdef WITH_VRD_STUNT_GARAGE
+        if(stunt_palette_active && c<48)return stunt_fog1[c];
+#endif
+        return c + FOG1_BASE;
+    }
     return c;
 }
 
@@ -354,6 +517,7 @@ static inline __attribute__((always_inline)) void to_camera(s32 x, s32 y, s32 z,
     out->x = x1;
     out->y = (dy * cp_cos + z1 * cp_sin) >> 14;
     out->z = (z1 * cp_cos - dy * cp_sin) >> 14;
+    if(r_camera_roll)bank_view(out);
 }
 
 IWRAM_CODE s32 r_depth(s32 x, s32 z, s32 *side)
@@ -365,10 +529,16 @@ IWRAM_CODE s32 r_depth(s32 x, s32 z, s32 *side)
 
 IWRAM_CODE s32 r_visible(s32 x, s32 z, s32 radius)
 {
+    // Horizontal-only coarse culling is unsafe when the driver's eye
+    // is tilted vertically or banked. Final faces still use exact outcodes.
+    if(r_camera_roll || cp_cos<8192){
+        s32 dx=x-cam_x,dz=z-cam_z,reach=r_far*2+radius;
+        return dx>=-reach&&dx<=reach&&dz>=-reach&&dz<=reach;
+    }
     s32 dx = x - cam_x, dz = z - cam_z;
-    s32 side = (dx * cy_cos - dz * cy_sin) >> 14;
     s32 depth = (dx * cy_sin + dz * cy_cos) >> 14;
     if (depth < -radius || depth > r_far + radius) return 0;
+    s32 side = (dx * cy_cos - dz * cy_sin) >> 14;
     if (side < 0) side = -side;
     // Half the view is 0.8 wide per unit of depth (120 / FOCAL pixels).
     return side * 5 < depth * 4 + radius * 7;
@@ -405,8 +575,17 @@ static void fill_rows(s32 y0, s32 y1, u32 color)
 {
     if (y0 < 0) y0 = 0;
     if (y1 > SCREEN_H) y1 = SCREEN_H;
-    if (y0 < y1)
-        fill32(target + y0 * (SCREEN_W / 2), color * 0x01010101u, (y1 - y0) * (SCREEN_W / 4));
+    if(half_lines){y0=(y0+1)>>1;y1=(y1+1)>>1;}
+    if (y0 < y1) {
+#ifdef WITH_PRESENTATION
+        // Background fills span many rows. Keep them solid in fine-dot mode
+        // rather than turning a halfword blend into conspicuous stripes.
+        u32 pair=r_dither_mode==2?color*0x01010101u:raster_pair(color);
+#else
+        u32 pair=raster_pair(color);
+#endif
+        fill32(target + y0 * (SCREEN_W / 2), pair, (y1 - y0) * (SCREEN_W / 4));
+    }
 }
 
 static void copy16(volatile u16 *dst, const u16 *src, u32 halfwords)
@@ -427,8 +606,33 @@ static s32 ground_row(s32 d)
     return SCREEN_H / 2 - (yc * FOCAL) / d;
 }
 
+/* A banked camera needs a tilted horizon, not the usual horizontal
+ * panorama. Draw two bounded spans per row from the world-up plane. */
+static __attribute__((noinline)) void draw_banked_backdrop(void){
+    s32 sky=SKY_BASE+6,ground=COLOR(ground_mat,0);
+#ifdef WITH_RD_SCENE_RUNTIME
+    if(rd_palette_active){ground=105;sky=107;
+#ifdef WITH_PRESENTATION
+        if(r_graphics_style>=2)sky=SKY_BASE+6;
+#endif
+    }
+#endif
+    s32 ax=-(cp_cos*bank_sin>>14),ay=cp_cos*bank_cos>>14;
+    u32 sp=raster_pair(sky),gp=raster_pair(ground);
+    for(s32 y=0;y<SCREEN_H;y+=half_lines?2:1){
+        s32 a=-120*ax+(80-y)*ay-FOCAL*cp_sin,b=a+238*ax;
+        volatile u16 *row=target+(half_lines?y>>1:y)*120;
+        if(a>=0 && b>=0){hspan(row,120,sp);continue;}
+        if(a<0 && b<0){hspan(row,120,gp);continue;}
+        s32 n=ax>0?(-a+2*ax-1)/(2*ax):a/(-2*ax)+1;
+        if(n<0)n=0;if(n>120)n=120;
+        if(n)hspan(row,n,a>=0?sp:gp);
+        if(n<120)hspan(row+n,120-n,a>=0?gp:sp);
+    }
+}
 static void draw_backdrop(s32 yaw)
 {
+    if(r_camera_roll){draw_banked_backdrop();return;}
     // Horizon row; upside down (cos < 0) the sky is below it.
     s32 num = FOCAL * cp_sin, den = cp_cos, horizon;
     if (den > -64 && den < 64)
@@ -437,6 +641,51 @@ static void draw_backdrop(s32 yaw)
         horizon = SCREEN_H / 2 - num / den;
     if (horizon < -1000) horizon = -1000;
     if (horizon > 1000) horizon = 1000;
+#ifdef WITH_RD_SCENE_RUNTIME
+    if(rd_palette_active
+#ifdef WITH_PRESENTATION
+       && r_graphics_style<2
+#endif
+       ){
+        // Flat source-palette colors; do not invent panoramic mountains.
+        // Source 3D scene supplies the actual foreground landscape.
+        if(cp_cos<0){fill_rows(0,horizon,105);fill_rows(horizon,SCREEN_H,107);}
+        else{fill_rows(0,horizon,107);fill_rows(horizon,SCREEN_H,105);}return;
+    }
+#endif
+#ifdef WITH_VRD_SH2_SCENE
+    if(source_palette_active){
+#ifdef WITH_VRD_SH2_BACKGROUND
+        s32 slot=vrd32x_study_slot();
+        // Original 1024px scrolling plane, scaled 3:4 and aligned to our horizon.
+        // Direction comes from the original heading/64 scroll convention.
+        s32 ofs=((768-((yaw&1023)*3/4))%768)>>1;
+        s32 first=384-ofs;if(first>120)first=120;
+        for(s32 y=0;y<SCREEN_H;y+=half_lines?2:1){
+            s32 sy=66+(cp_cos<0?horizon-y:y-horizon);
+            if(sy<0)sy=0;if(sy>215)sy=215;
+            const u16 *src=bg_rows[slot][bg_index[slot][sy]];
+            volatile u16 *dst=target+(half_lines?y>>1:y)*120;
+            copy16(dst,src+ofs,first);
+            if(first<120)copy16(dst+first,src,120-first);
+        }
+        return;
+#endif
+        // No invented mountains/trees over the authentic mesh. Original MD
+        // background layers are not imported yet; use plain sky and ground.
+        s32 ground=COLOR(scene==SCENE_BAY?M_WATER:M_GRASS,0);
+        if(cp_cos<0){fill_rows(0,horizon,ground);fill_rows(horizon,SCREEN_H,SKY_BASE+6);return;}
+        fill_rows(0,horizon,SKY_BASE+6);fill_rows(horizon,SCREEN_H,ground);return;
+    }
+#endif
+#if defined(WITH_PRESENTATION) && defined(WITH_RD_SCENE_RUNTIME)
+    if(rd_palette_active){
+        if(cp_cos<0){fill_rows(0,horizon,105);fill_rows(horizon,SCREEN_H,SKY_BASE+6);return;}
+        fill_rows(0,horizon-4*(SKY_STEPS-1),SKY_BASE+SKY_STEPS-1);
+        for(s32 k=SKY_STEPS-2;k>=0;k--)fill_rows(horizon-4*k-4,horizon-4*k,SKY_BASE+k);
+        fill_rows(horizon,SCREEN_H,105);return;
+    }
+#endif
     if (cp_cos < 0) {
         fill_rows(0, horizon, COLOR(ground_mat, 0));
         fill_rows(horizon, SCREEN_H, SKY_BASE + 6);
@@ -455,7 +704,8 @@ static void draw_backdrop(s32 yaw)
         s32 y = horizon - 1 - k;
         if (y < 0) break;
         if (y >= SCREEN_H) continue;
-        volatile u16 *row = target + y * (SCREEN_W / 2);
+        if(half_lines && (y&1))continue;
+        volatile u16 *row = target + (half_lines?y>>1:y) * (SCREEN_W / 2);
         copy16(row, &pano[k][ofs], first);
         if (first < SCREEN_W / 2) copy16(row + first, &pano[k][0], SCREEN_W / 2 - first);
     }
@@ -474,6 +724,7 @@ void r_begin(volatile u16 *page, const Camera *cam)
     cam_x = cam->x; cam_y = cam->y; cam_z = cam->z;
     cy_cos = icos(cam->yaw);   cy_sin = isin(cam->yaw);
     cp_cos = icos(cam->pitch); cp_sin = isin(cam->pitch);
+    r_camera_roll=cam->roll&1023;bank_sin=isin(r_camera_roll);bank_cos=icos(r_camera_roll);
     face_count = 0;
     fill32(heads, 0xFFFFFFFFu, BUCKETS / 2);
     draw_backdrop(cam->yaw);
@@ -488,19 +739,115 @@ void r_begin(volatile u16 *page, const Camera *cam)
 // leave a crack.
 static s16 lbuf[SCREEN_H];
 
+// Optional Turbo raster: use the exact even scanlines of the full raster.
+// No extra framebuffer, no changes to projected coordinates or collision.
+// Hardware BG2 affine scaling presents the compact 240x80 page at 240x160.
+IWRAM_CODE static __attribute__((noinline)) void fill_poly_half(const s16 *sx,const s16 *sy,s32 n,u32 color){
+    for(s32 i=0,j=n-1;i<n;j=i++){
+        s32 y0=sy[i],y1=sy[j];
+        if(y0>=y1||y0>=SCREEN_H||y1<=0)continue;
+        s32 step=edge_slope(sx[j]-sx[i],y1-y0);
+        s32 y=y0<0?0:y0,yend=y1>SCREEN_H?SCREEN_H:y1;y=(y+1)&~1;
+        s32 x=sx[i]*(1<<SUB)+step*(y-y0);
+        s16 *l=&lbuf[y];step*=2;
+        for(;y<yend;y+=2,x+=step,l+=2)*l=x>>SUB;
+    }
+    u32 pair=raster_pair(color);
+    for(s32 i=0,j=n-1;i<n;j=i++){
+        s32 y0=sy[j],y1=sy[i];
+        if(y0>=y1||y0>=SCREEN_H||y1<=0)continue;
+        s32 step=edge_slope(sx[i]-sx[j],y1-y0);
+        s32 y=y0<0?0:y0,yend=y1>SCREEN_H?SCREEN_H:y1;y=(y+1)&~1;
+        if(y>=yend)continue;
+        s32 x=sx[j]*(1<<SUB)+step*(y-y0);step*=2;
+        const s16 *l=&lbuf[y];volatile u16 *row=target+(y>>1)*(SCREEN_W/2);
+#ifdef __arm__
+        if(yend-y<=2){
+            s32 a=*l,b=x>>SUB;
+            if(a>b){s32 t=a;a=b;b=t;}
+            if(a<0)a=0;if(b>=SCREEN_W)b=SCREEN_W-1;
+            a>>=1;b=(b>>1)+1;
+            s32 count=b-a;
+            if(count==1)row[a]=(u16)pair;
+            else if(count==2){row[a]=(u16)pair;row[a+1]=(u16)pair;}
+            else if(count>0)hspan(row+a,count,pair);
+        }else hspan_rows_half(row,l,x,step,(yend-y+1)>>1,pair);
+#else
+        for(;y<yend;y+=2,x+=step,l+=2,row+=SCREEN_W/2){
+            s32 a=*l,b=x>>SUB;
+            if(a>b){s32 t=a;a=b;b=t;}
+            if(a<0)a=0;if(b>=SCREEN_W)b=SCREEN_W-1;
+            a>>=1;b=(b>>1)+1;if(b>a)hspan(row+a,b-a,pair);
+        }
+#endif
+    }
+}
+
+#if defined(WITH_PRESENTATION) && !defined(__arm__)
+static __attribute__((noinline)) void fine_spans(volatile u16 *row,const s16 *l,s32 x,s32 slope,s32 y,s32 end,u32 pair){
+    // A stable 1-pixel checkerboard, no temporal flicker or enlarged pixels.
+    if(y&1)pair=(pair>>8)|(pair<<24);
+    for(;y<end;y++,row+=SCREEN_W/2,x+=slope){
+        s32 a=*l++,b=x>>SUB;
+        if(a>b){s32 t=a;a=b;b=t;}
+        if(a<0)a=0;if(b>=SCREEN_W)b=SCREEN_W-1;
+        a>>=1;b=(b>>1)+1;
+        if(b>a)hspan(row+a,b-a,pair);
+        pair=(pair>>8)|(pair<<24);
+    }
+}
+#endif
+#ifdef WITH_PRESENTATION
+// Remaster uses true pixel boundaries. Mode 4 VRAM only accepts halfword
+// stores: preserve the neighbouring byte at either odd/even edge and use
+// the existing fast word fills for the interior. Keep this new path in ROM
+// so the original fast rasterizer and exception stack retain their IWRAM.
+#ifndef __arm__
+static void hspan_rows_pixel(volatile u16 *row,const s16 *left,s32 x,s32 slope,s32 rows,u32 pair,s32 rotate){
+    for(s32 i=0;i<rows;i++,row+=SCREEN_W/2,x+=slope){
+        s32 a=left[i],b=x>>SUB;
+        if(a>b){s32 t=a;a=b;b=t;}
+        if(a<0)a=0;if(b>=SCREEN_W)b=SCREEN_W-1;
+        if(a<=b){
+            if(a&1){row[a>>1]=(row[a>>1]&255)|(pair&0xff00);a++;}
+            if(!(b&1)){row[b>>1]=(row[b>>1]&0xff00)|(pair&255);b--;}
+            if(a<=b)hspan(row+(a>>1),((b-a)>>1)+1,pair);
+        }
+        if(rotate)pair=(pair>>8)|(pair<<24);
+    }
+}
+#endif
+static __attribute__((noinline)) void fill_poly_remaster(const s16 *sx,const s16 *sy,s32 n,u32 color){
+    for(s32 i=0,j=n-1;i<n;j=i++){
+        s32 y0=sy[i],y1=sy[j];
+        if(y0>=y1 || y0>=SCREEN_H || y1<=0)continue;
+        s32 step=edge_slope(sx[j]-sx[i],y1-y0);
+        s32 y=y0<0?0:y0,end=y1>SCREEN_H?SCREEN_H:y1;
+        s32 x=sx[i]*(1<<SUB)+step*(y-y0);s16 *l=&lbuf[y];
+        for(;y<end;y++,x+=step)*l++=x>>SUB;
+    }
+    u32 pair=raster_pair(color);s32 rotate=r_dither_mode==2 && (pair&255)!=((pair>>8)&255);
+    for(s32 i=0,j=n-1;i<n;j=i++){
+        s32 y0=sy[j],y1=sy[i];
+        if(y0>=y1 || y0>=SCREEN_H || y1<=0)continue;
+        s32 step=edge_slope(sx[i]-sx[j],y1-y0);
+        s32 y=y0<0?0:y0,end=y1>SCREEN_H?SCREEN_H:y1;
+        s32 x=sx[j]*(1<<SUB)+step*(y-y0);
+        u32 first=(rotate&&(y&1))?((pair>>8)|(pair<<24)):pair;
+        hspan_rows_pixel(target+y*(SCREEN_W/2),lbuf+y,x,step,end-y,first,rotate);
+    }
+}
+#endif
 IWRAM_CODE static void fill_poly(const s16 *sx, const s16 *sy, s32 n, u32 color)
 {
-    s32 ymin = sy[0], ymax = sy[0];
-    for (s32 i = 1; i < n; i++) {
-        if (sy[i] < ymin) ymin = sy[i];
-        if (sy[i] > ymax) ymax = sy[i];
-    }
-    if (ymin >= SCREEN_H || ymax <= 0 || ymin == ymax) return;
-
+    if(half_lines){fill_poly_half(sx,sy,n,color);return;}
+#ifdef WITH_PRESENTATION
+    if(r_graphics_style==3){fill_poly_remaster(sx,sy,n,color);return;}
+#endif
     for (s32 i = 0, j = n - 1; i < n; j = i++) {
         // Edge from vertex j up to vertex i.
         s32 y0 = sy[i], y1 = sy[j];
-        if (y0 >= y1) continue;
+        if (y0 >= y1 || y0 >= SCREEN_H || y1 <= 0) continue;
         s32 s = edge_slope(sx[j] - sx[i], y1 - y0);
         s32 y = y0 < 0 ? 0 : y0, yend = y1 > SCREEN_H ? SCREEN_H : y1;
         s32 x = sx[i] * (1 << SUB) + s * (y - y0);
@@ -508,16 +855,39 @@ IWRAM_CODE static void fill_poly(const s16 *sx, const s16 *sy, s32 n, u32 color)
         for (; y < yend; y++, x += s) *l++ = x >> SUB;
     }
 
-    u32 pair = color * 0x01010101u;
+    u32 pair = raster_pair(color);
     for (s32 i = 0, j = n - 1; i < n; j = i++) {
         // Edge from vertex j down to vertex i.
         s32 y0 = sy[j], y1 = sy[i];
-        if (y0 >= y1) continue;
+        if (y0 >= y1 || y0 >= SCREEN_H || y1 <= 0) continue;
         s32 s = edge_slope(sx[i] - sx[j], y1 - y0);
         s32 y = y0 < 0 ? 0 : y0, yend = y1 > SCREEN_H ? SCREEN_H : y1;
         s32 x = sx[j] * (1 << SUB) + s * (y - y0);
         const s16 *l = &lbuf[y];
         volatile u16 *row = target + y * (SCREEN_W / 2);
+#ifdef WITH_PRESENTATION
+        if(r_dither_mode==2 && (pair&255)!=((pair>>8)&255)){
+#ifdef __arm__
+            u32 first_pair=(y&1)?((pair>>8)|(pair<<24)):pair;
+            hspan_rows_fine(row,l,x,s,yend-y,first_pair);
+#else
+            fine_spans(row,l,x,s,y,yend,pair);
+#endif
+            continue;
+        }
+#endif
+#ifdef __arm__
+        if(yend-y==1){
+            s32 a=*l,b=x>>SUB;
+            if(a>b){s32 t=a;a=b;b=t;}
+            if(a<0)a=0;if(b>=SCREEN_W)b=SCREEN_W-1;
+            a>>=1;b=(b>>1)+1;
+            s32 count=b-a;
+            if(count==1)row[a]=(u16)pair;
+            else if(count==2){row[a]=(u16)pair;row[a+1]=(u16)pair;}
+            else if(count>0)hspan(row+a,count,pair);
+        }else if(y<yend)hspan_rows(row,l,x,s,yend-y,pair);
+#else
         for (; y < yend; y++, x += s, row += SCREEN_W / 2) {
             s32 a = *l++, b = x >> SUB;
             if (a > b) { s32 t = a; a = b; b = t; }
@@ -525,34 +895,56 @@ IWRAM_CODE static void fill_poly(const s16 *sx, const s16 *sy, s32 n, u32 color)
             if (b >= SCREEN_W) b = SCREEN_W - 1;
             a >>= 1;
             b = (b >> 1) + 1;
-            if (a < b) hspan(row + a, b - a, pair);
+            // Most distant source faces cover just one or two pixel pairs.
+            // Avoid the assembly call/setup for those very short spans.
+            s32 count=b-a;
+            if(count==1)row[a]=(u16)pair;
+            else if(count==2){row[a]=(u16)pair;row[a+1]=(u16)pair;}
+            else if(count>0)hspan(row+a,count,pair);
         }
+#endif
     }
 }
 
 // Clip a camera-space polygon against the near plane, project it and
 // reject it when it is off screen or (with cull) facing away.
 // Returns the vertex count written to sx/sy, 0 when nothing is visible.
+// Always traverse a crossing edge from behind to in front. The same
+// shared edge must produce the same intersection in both winding orders.
+// Divide the original coordinate delta, not a separately quantized Q12 t.
+static s32 near_component(s32 a,s32 b,s32 t,s32 dz){
+    s32 delta=b-a;
+    if(delta>=-32767 && delta<=32767 && t<=65535)return a+delta*t/dz;
+    return a+(s32)((long long)delta*t/dz);
+}
+static __attribute__((noinline)) Vec3 near_intersection(const Vec3 *a,const Vec3 *b){
+    if(a->z>b->z){const Vec3 *tmp=a;a=b;b=tmp;}
+    s32 t=NEAR-a->z,dz=b->z-a->z;
+    return (Vec3){near_component(a->x,b->x,t,dz),near_component(a->y,b->y,t,dz),NEAR};
+}
+// Convex input has at most n+1 vertices after a single plane clip. In
+// particular the original six-point shadow can require seven slots.
+static __attribute__((noinline)) s32 clip_near(const Vec3 *v,s32 n,Vec3 *out){
+    s32 m=0;
+    for(s32 i=0;i<n;i++){
+        const Vec3 *a=v+i,*b=v+(i+1==n?0:i+1);
+        if(a->z>=NEAR){if(m>=MAXV+1)return 0;out[m++]=*a;}
+        if((a->z<NEAR && b->z>NEAR)||(b->z<NEAR && a->z>NEAR)){
+            if(m>=MAXV+1)return 0;
+            out[m++]=near_intersection(a,b);
+        }
+    }
+    return m;
+}
 IWRAM_CODE static s32 project_poly(const Vec3 *v, s32 n, s16 *sx, s16 *sy, s32 cull)
 {
-    Vec3 clip[MAXV];
+    Vec3 clip[MAXV+1];
     const Vec3 *p = v;
     s32 m = n, behind = 0;
+    if(n<3 || n>MAXV)return 0;
     for (s32 i = 0; i < n; i++) behind |= v[i].z < NEAR;
     if (behind) {
-        m = 0;
-        for (s32 i = 0; i < n; i++) {
-            const Vec3 *a = &v[i], *b = &v[i + 1 == n ? 0 : i + 1];
-            s32 ain = a->z >= NEAR, bin = b->z >= NEAR;
-            if (ain) clip[m++] = *a;
-            if (ain != bin) {
-                s32 t = ((NEAR - a->z) * (1 << 12)) / (b->z - a->z);
-                clip[m].x = a->x + (((b->x - a->x) * t) >> 12);
-                clip[m].y = a->y + (((b->y - a->y) * t) >> 12);
-                clip[m].z = NEAR;
-                m++;
-            }
-        }
+        m=clip_near(v,n,clip);
         if (m < 3) return 0;
         p = clip;
     }
@@ -607,33 +999,59 @@ static inline __attribute__((always_inline)) s32 in_view(const Vec3 *v, s32 n)
 
 IWRAM_CODE void r_ground_cam(const Vec3 *cv, s32 n, u8 color)
 {
-    s32 near = 0, sum = 0;
+    s32 near = 0, sum = 0, nearest=32767;
     for (s32 i = 0; i < n; i++) {
         near += cv[i].z < NEAR;
         sum += cv[i].z;
+        if(cv[i].z<nearest)nearest=cv[i].z;
     }
-    if (near == n || sum > r_far * n || !in_view(cv, n)) return;
-    s16 sx[MAXV], sy[MAXV];
+    if (near == n || (rd_native_color(color)?nearest>r_far:sum>r_far*n) || !in_view(cv, n)) return;
+    s16 sx[MAXV+1], sy[MAXV+1];
     s32 m = project_poly(cv, n, sx, sy, 0);
     if (m) fill_poly(sx, sy, m, fog(color, sum / n));
 }
 
+// Keep the hot scanline and indexed-face routines in IWRAM. The outer
+// world-to-camera wrapper can reside in ROM without relaxing RAM guards.
+#ifdef WITH_PRESENTATION
+__attribute__((noinline)) void r_ground(const Vec3 *v, s32 n, u8 color)
+#else
 IWRAM_CODE void r_ground(const Vec3 *v, s32 n, u8 color)
+#endif
 {
     Vec3 cv[MAXV];
     for (s32 i = 0; i < n; i++) to_camera(v[i].x, v[i].y, v[i].z, &cv[i]);
     r_ground_cam(cv, n, color);
 }
 
-void r_xform(s32 x, s32 y, s32 z, Vec3 *out) { to_camera(x, y, z, out); }
+IWRAM_CODE void r_xform(s32 x, s32 y, s32 z, Vec3 *out) { to_camera(x, y, z, out); }
 
-void r_xform_dir(s32 dx, s32 dy, s32 dz, Vec3 *out)
+#if defined(WITH_RD_SCALE_PRECISION) || defined(WITH_VRD_NATIVE_SCALE)
+// Near source objects fit a signed 32-bit product sum. Use the wide path
+// only for unusually distant input; avoid signed overflow on full maps.
+static inline s32 rd_camera_dot(s32 a,s32 b,s32 c,s32 d){
+    if(a>=-65535 && a<=65535 && c>=-65535 && c<=65535)
+        return (a*b+c*d+8192)>>14;
+    return (s32)(((long long)a*b+(long long)c*d+8192)>>14);
+}
+void r_xform_q4(s32 x,s32 y,s32 z,Vec3 *out){
+    s32 dx=x-cam_x*16,dy=y-cam_y*16,dz=z-cam_z*16;
+    s32 z1=rd_camera_dot(dx,cy_sin,dz,cy_cos);
+    out->x=rd_camera_dot(dx,cy_cos,dz,-cy_sin);
+    out->y=rd_camera_dot(dy,cp_cos,z1,cp_sin);
+    out->z=rd_camera_dot(z1,cp_cos,dy,-cp_sin);
+    if(r_camera_roll)bank_view(out);
+}
+#endif
+
+IWRAM_CODE void r_xform_dir(s32 dx, s32 dy, s32 dz, Vec3 *out)
 {
     s32 x1 = (dx * cy_cos - dz * cy_sin) >> 14;
     s32 z1 = (dx * cy_sin + dz * cy_cos) >> 14;
     out->x = x1;
     out->y = (dy * cp_cos + z1 * cp_sin) >> 14;
     out->z = (z1 * cp_cos - dy * cp_sin) >> 14;
+    if(r_camera_roll)bank_view(out);
 }
 
 // A face listed clockwise from outside faces away from the eye (at the
@@ -647,31 +1065,8 @@ static inline __attribute__((always_inline)) s32 facing_away(const Vec3 *v)
     return d >= 0;
 }
 
-// Queues a face; returns its sort key, or -1 when it isn't drawn.
-// A key of 0 or more passed in `forced` is used instead of the computed one.
-IWRAM_CODE static s32 queue_cam_face(const Vec3 *cv, s32 n, u32 color, u32 flags, s32 forced)
+static inline __attribute__((always_inline)) s32 insert_face(Face *f,s32 key,s32 forced)
 {
-    if (face_count >= MAX_FACES) return -1;
-    s32 sum = 0, near = 0, far = -32768;
-    for (s32 i = 0; i < n; i++) {
-        s32 z = cv[i].z;
-        sum += z;
-        near += z < NEAR;
-        if (z > far) far = z;
-    }
-    if (near == n || !in_view(cv, n)) return -1;
-    static const u16 inv_n[MAXV + 1] = { 0, 0, 0, 0x5556, 0x4000, 0x3334, 0x2AAB };
-    s32 avg = (sum * inv_n[n]) >> 16;
-    if (avg > r_far) return -1;
-    if (!(flags & RF_TWO_SIDED) && facing_away(cv)) return -1;
-    Face *f = &faces[face_count];
-    s32 m = project_poly(cv, n, f->x, f->y, 0);
-    if (!m) return -1;
-    f->n = m;
-    f->color = fog(color, avg);
-    // Drivable surfaces sort by their farthest point so things on them draw
-    // on top; decals (shadows) sort just in front of the surface below.
-    s32 key = (flags & RF_SURFACE) ? far + 8 : (flags & RF_DECAL) ? far + 4 : avg;
     if (forced >= 0) key = forced;
     if (key < 0) key = 0;
     f->key = key;
@@ -684,6 +1079,77 @@ IWRAM_CODE static s32 queue_cam_face(const Vec3 *cv, s32 n, u32 color, u32 flags
     return key;
 }
 
+// Keep the existing compact six-slot face records and RAM budget. A
+// clipped hexagon is rare; split its seven projected points into two
+// convex pieces at the same painter depth. Reserve both slots atomically.
+static __attribute__((noinline)) s32 queue_clipped_hex(const Vec3 *cv,u8 color,s32 avg,s32 key,s32 forced){
+    s16 x[MAXV+1],y[MAXV+1];s32 m=project_poly(cv,6,x,y,0);
+    if(!m || (m>MAXV && face_count+1>=MAX_FACES))return -1;
+    Face *f=&faces[face_count];s32 first=m>MAXV?MAXV:m;
+    for(s32 i=0;i<first;i++){f->x[i]=x[i];f->y[i]=y[i];}
+    f->n=first;f->color=fog(color,avg);
+    s32 result=insert_face(f,key,forced);
+    if(m>MAXV){
+        f=&faces[face_count];f->x[0]=x[0];f->y[0]=y[0];
+        f->x[1]=x[MAXV-1];f->y[1]=y[MAXV-1];
+        f->x[2]=x[MAXV];f->y[2]=y[MAXV];f->n=3;f->color=fog(color,avg);
+        insert_face(f,key,forced);
+    }
+    return result;
+}
+
+// Queues a face; returns its sort key, or -1 when it isn't drawn.
+// A key of 0 or more passed in `forced` is used instead of the computed one.
+IWRAM_CODE static s32 queue_cam_face(const Vec3 *cv, s32 n, u32 color, u32 flags, s32 forced)
+{
+    if (face_count >= MAX_FACES) return -1;
+    s32 sum = 0, near = 0, far = -32768;
+#ifdef WITH_VRD_SH2_SCENE
+    s32 source_mode=(flags>>8)&14, nearest=32767;
+#endif
+    for (s32 i = 0; i < n; i++) {
+        s32 z = cv[i].z;
+        sum += z;
+        near += z < NEAR;
+        if (z > far) far = z;
+#ifdef WITH_VRD_SH2_SCENE
+        if(z<nearest)nearest=z;
+#endif
+    }
+    if (near == n || !in_view(cv, n)) return -1;
+    static const u16 inv_n[MAXV + 1] = { 0, 0, 0, 0x5556, 0x4000, 0x3334, 0x2AAB };
+    s32 avg = (sum * inv_n[n]) >> 16;
+    // The collision ribbon is terrain, not an object centred at its
+    // mean depth. Keep a visible near portion in the wide-view modes.
+    if (avg > r_far) {
+#ifdef WITH_VRD_SH2_SCENE
+        if(!(flags&RF_SURFACE) || (!rd_native_color(color) && r_far<960) || nearest>r_far)return -1;
+#else
+        return -1;
+#endif
+    }
+    if (!(flags & RF_TWO_SIDED) && facing_away(cv)) return -1;
+    // Drivable surfaces sort by their farthest point so things on them draw
+    // on top; decals (shadows) sort just in front of the surface below.
+    s32 key = (flags & RF_SURFACE) ? far + 8 : (flags & RF_DECAL) ? far + 4 : avg;
+#ifdef WITH_VRD_SH2_SCENE
+    // Original mesh depth policy uses the extrema we already collected.
+    // This removes the separate vertex scan in r_source_face_cam.
+    if(source_mode==2)key=nearest;
+    else if(source_mode==4)key=far;
+    else if(source_mode==6)key=far+192;
+    else if(source_mode==8)key=far+128;
+    else if(source_mode==10)key=far+288;
+    else if(source_mode)key=0;
+#endif
+    if(n==MAXV && near)return queue_clipped_hex(cv,color,avg,key,forced);
+    Face *f = &faces[face_count];
+    s32 m = project_poly(cv,n,f->x,f->y,0);
+    if(!m)return -1;
+    f->n=m;f->color=fog(color,avg);
+    return insert_face(f,key,forced);
+}
+
 IWRAM_CODE void r_face(const Vec3 *v, s32 n, u8 color, u32 flags)
 {
     Vec3 cv[MAXV];
@@ -691,6 +1157,191 @@ IWRAM_CODE void r_face(const Vec3 *v, s32 n, u8 color, u32 flags)
     queue_cam_face(cv, n, color, flags, -1);
 }
 
+#ifdef WITH_RD_ROAD_PRECISION
+// Match the original source scenery's Q4 camera transform and rounding.
+// The masks encode the lost half-world-unit components, not new topology.
+void r_rd_road_face(const Vec3 *v,u16 residual,u8 color){
+    Vec3 cv[3];
+    const s32 cx=cam_x*16,cy=cam_y*16,cz=cam_z*16;
+    const s32 cc=cy_cos,cs=cy_sin,pc=cp_cos,ps=cp_sin;
+    for(s32 i=0;i<3;i++,residual>>=3){
+        s32 dx=v[i].x*16-(residual&1)*8-cx;
+        s32 dy=v[i].y*16-((residual>>1)&1)*8-cy;
+        s32 dz=v[i].z*16-((residual>>2)&1)*8-cz;
+        s32 z1=rd_camera_dot(dx,cs,dz,cc);
+        Vec3 q={(rd_camera_dot(dx,cc,dz,-cs)+8)>>4,
+                (rd_camera_dot(dy,pc,z1,ps)+8)>>4,
+                (rd_camera_dot(z1,pc,dy,-ps)+8)>>4};
+        if(r_camera_roll)bank_view(&q);
+        cv[i]=q;
+    }
+    queue_cam_face(cv,3,color,RF_TWO_SIDED|RF_SURFACE,-1);
+}
+#endif
+
+#ifdef WITH_VRD_SH2_SCENE
+// Source depth modes from the SH-2 polygon header. In this GBA coordinate
+// system one original SH-2 world unit is eight GBA units. Keep source
+// ordering offsets, source culling, and the existing clipping/fill pipeline.
+void r_source_vertices_cam(const Sh2Vertex *v,Vec3 *cv,s32 count)
+{
+    for(s32 i=0;i<count;i++)to_camera(v[i].x,v[i].y,v[i].z,&cv[i]);
+}
+
+void r_source_face_cam(const Vec3 *cv,s32 n,u8 color,u32 header)
+{
+    queue_cam_face(cv,n,color,((header&16)?0:RF_TWO_SIDED)|((header&14)<<8),-1);
+}
+#ifdef WITH_AIRBORNE_PREVIEW
+void r_air_surface_cam(const Vec3 *cv,s32 n,u8 color)
+{
+    queue_cam_face(cv,n,color,RF_TWO_SIDED|RF_SURFACE,-1);
+}
+#endif
+
+// Shared transformed vertices are projected at most once per mesh. A face
+// crossing the near plane still uses the identical general-purpose clipper.
+// Cache only one mesh; no second framebuffer or persistent per-course heap.
+// signed depth in high 22 bits; low 5 outcode, next 5 screen mask (31=unprojected)
+SourceProjected r_source_projected[R_SOURCE_MAX_VERTICES] EWRAM_BSS __attribute__((aligned(4)));
+// One shared mesh scratch buffer: protects the IWRAM call stack when
+// rendering large original groups or the detailed Formula model.
+Vec3 r_source_cache[R_SOURCE_MAX_VERTICES] __attribute__((aligned(4)));
+static const Vec3 *source_cv;
+void r_source_begin_prepared(const Vec3 *cv){source_cv=cv;}
+// Static meshes need only one traversal: the transform already has the
+// camera-space coordinates in registers, so emit outcodes at the same time.
+IWRAM_CODE void r_source_static_prepare(const Sh2Vertex *v,Vec3 *cv,s32 count)
+{
+    source_cv=cv;
+    const s32 cx=cam_x,cy=cam_y,cz=cam_z,cc=cy_cos,cs=cy_sin,pc=cp_cos,ps=cp_sin;
+    for(s32 i=0;i<count;i++){
+        s32 dx=v[i].x-cx,dy=v[i].y-cy,dz=v[i].z-cz;
+        s32 z1=(dx*cs+dz*cc)>>14;
+        Vec3 q={(dx*cc-dz*cs)>>14,(dy*pc+z1*ps)>>14,(z1*pc-dy*ps)>>14};
+        if(r_camera_roll)bank_view(&q);
+        cv[i]=q;
+        r_source_projected[i].info=r_source_outcode(q.x,q.y,q.z);
+    }
+}
+#ifdef WITH_RD_SCALE_PRECISION
+// Batch the original Genesis placement residuals with identical Q4 and
+// final pixel-space rounding. Camera constants load once per source mesh.
+void r_rd_placed_prepare(const Sh2Vertex *v,const u8 *bits,Vec3 *cv,s32 count,s32 floor_shift){
+    source_cv=cv;
+    const s32 cx=cam_x*16,cy=(cam_y+floor_shift)*16,cz=cam_z*16;
+    const s32 cc=cy_cos,cs=cy_sin,pc=cp_cos,ps=cp_sin;
+    for(s32 i=0;i<count;i++){
+        u8 b=bits[i];
+        s32 dx=v[i].x*16-(b&1)*8-cx,dy=v[i].y*16-((b>>1)&1)*8-cy,dz=v[i].z*16-((b>>2)&1)*8-cz;
+        s32 z1=rd_camera_dot(dx,cs,dz,cc);
+        Vec3 q={(rd_camera_dot(dx,cc,dz,-cs)+8)>>4,
+                (rd_camera_dot(dy,pc,z1,ps)+8)>>4,
+                (rd_camera_dot(z1,pc,dy,-ps)+8)>>4};
+        if(r_camera_roll)bank_view(&q);
+        cv[i]=q;
+        r_source_projected[i].info=r_source_outcode(q.x,q.y,q.z);
+    }
+}
+#endif
+#ifdef WITH_AIRBORNE_PREVIEW
+// Q4 source positions retain both roundings of r_xform_q4. Batch the
+// camera setup and calculate outcodes before the transformed vertex spills.
+void r_source_q4_prepare(const Vec3 *v,Vec3 *cv,s32 count){
+    source_cv=cv;
+    const s32 cx=cam_x*16,cy=cam_y*16,cz=cam_z*16;
+    const s32 cc=cy_cos,cs=cy_sin,pc=cp_cos,ps=cp_sin;
+    for(s32 i=0;i<count;i++){
+        s32 dx=v[i].x-cx,dy=v[i].y-cy,dz=v[i].z-cz;
+        s32 z1=rd_camera_dot(dx,cs,dz,cc);
+        Vec3 q={(rd_camera_dot(dx,cc,dz,-cs)+8)>>4,
+                (rd_camera_dot(dy,pc,z1,ps)+8)>>4,
+                (rd_camera_dot(z1,pc,dy,-ps)+8)>>4};
+        if(r_camera_roll)bank_view(&q);
+        cv[i]=q;
+        r_source_projected[i].info=r_source_outcode(q.x,q.y,q.z);
+    }
+}
+#endif
+IWRAM_CODE void r_source_prepare(const Vec3 *cv,s32 count)
+{
+    source_cv=cv;
+    for(s32 i=0;i<count;i++){
+        s32 x=cv[i].x,y=cv[i].y,z=cv[i].z;
+        r_source_projected[i].info=r_source_outcode(x,y,z);
+    }
+}
+IWRAM_CODE u8 *r_source_indexed_face(const u16 *ids,s32 n,u8 color,u32 header)
+{
+    if(face_count>=MAX_FACES)return 0;
+    // The source format only contains triangles and quads. Reject shared
+    // frustum bits before reading depth, then calculate only the requested
+    // sort extremum. Preserve the exact original average/culling semantics.
+    s32 i0=ids[0],i1=ids[1],i2=ids[2],i3=n==4?ids[3]:i2;
+    u32 o0=r_source_projected[i0].info,o1=r_source_projected[i1].info,
+        o2=r_source_projected[i2].info,o3=r_source_projected[i3].info;
+    if((o0&o1&o2&o3)&31)return 0;
+    s32 z0=(s32)o0>>10,z1=(s32)o1>>10,z2=(s32)o2>>10,z3=(s32)o3>>10;
+    s32 sum=z0+z1+z2+(n==4?z3:0);
+    s32 avg=(sum*(n==3?0x5556:0x4000))>>16;
+    if(avg>r_far){
+        s32 world_face=(header&R_SOURCE_WORLD_FACE)&&r_far>=960;
+#ifdef WITH_AIRBORNE_PREVIEW
+        if(header&R_SOURCE_AIR_SURFACE)world_face=1;
+#endif
+        if((!world_face&&!rd_native_color(color))||(z0>r_far&&z1>r_far&&z2>r_far&&z3>r_far))return 0;
+    }
+    s32 near=(o0|o1|o2|o3)&16;
+    s32 key=avg,mode=header&14;
+    if(mode==2){key=z0<z1?z0:z1;if(z2<key)key=z2;if(z3<key)key=z3;}
+    else if(mode>=4&&mode<=10){key=z0>z1?z0:z1;if(z2>key)key=z2;if(z3>key)key=z3;
+        if(mode==6)key+=192;else if(mode==8)key+=128;else if(mode==10)key+=288;}
+    else if(mode)key=0;
+#ifdef WITH_AIRBORNE_PREVIEW
+    if(header&R_SOURCE_AIR_SURFACE)key+=8;
+#endif
+    if(header&16){
+        const Vec3 *a=&source_cv[i0],*b=&source_cv[i1],*c=&source_cv[i2];
+        s32 ax=b->x-a->x,ay=b->y-a->y,az=b->z-a->z;
+        s32 bx=c->x-a->x,by=c->y-a->y,bz=c->z-a->z;
+        s32 nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+        long long dot=(long long)nx*a->x+(long long)ny*a->y+(long long)nz*a->z;
+        if(dot>=0)return 0;
+    }
+    Face *f=&faces[face_count];
+    s32 m=n;
+    if(near){
+        Vec3 v[4];for(s32 i=0;i<n;i++)v[i]=source_cv[ids[i]];
+        m=project_poly(v,n,f->x,f->y,0);
+        if(!m)return 0;
+    }else{
+        u32 outside=15;
+        for(s32 i=0;i<n;i++){
+            s32 j=ids[i];SourceProjected *p=&r_source_projected[j];
+            if((p->info&0x3e0u)==0x3e0u){
+                const Vec3 *q=&source_cv[j];s32 x,y,z=q->z;
+                if(z<RECIPS){s32 r=recip[z];x=120+((q->x*r)>>12);y=80-((q->y*r)>>12);}
+                else{x=120+q->x*FOCAL/z;y=80-q->y*FOCAL/z;}
+                if(x<-LIMIT)x=-LIMIT;else if(x>LIMIT)x=LIMIT;
+                if(y<-LIMIT)y=-LIMIT;else if(y>LIMIT)y=LIMIT;
+                p->x=x;p->y=y;p->info=(p->info&~0x3e0u)|(((x<0)|((x>=SCREEN_W)<<1)|((y<0)<<2)|((y>=SCREEN_H)<<3))<<5);
+            }
+            outside&=(p->info>>5)&15;f->x[i]=p->x;f->y[i]=p->y;
+        }
+        if(outside)return 0;
+    }
+    f->n=m;f->color=fog(color,avg);
+    insert_face(f,key,-1);
+    return &f->color;
+}
+
+#endif
+
+#ifdef WITH_VRD_SH2_SCENE
+#define LEGACY_MESH_CODE
+#else
+#define LEGACY_MESH_CODE IWRAM_CODE
+#endif
 // Corner index bits: bit0 = x1, bit1 = y1, bit2 = z1. Each face is listed
 // clockwise as seen from outside the box.
 static const u8 box_faces[5][4] = {
@@ -702,7 +1353,7 @@ static const u8 box_faces[5][4] = {
 };
 static const u8 box_shade[5] = { 1, 2, 2, 3, 0 };
 
-IWRAM_CODE static void queue_box(const Vec3 *cv, s32 material, u32 mask)
+LEGACY_MESH_CODE static void queue_box(const Vec3 *cv, s32 material, u32 mask)
 {
     s32 behind = 0, far = 0;
     for (s32 i = 0; i < 8; i++) {
@@ -718,7 +1369,7 @@ IWRAM_CODE static void queue_box(const Vec3 *cv, s32 material, u32 mask)
     }
 }
 
-IWRAM_CODE void r_box(s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 material)
+LEGACY_MESH_CODE void r_box(s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 material)
 {
     Vec3 cv[8];
     for (s32 i = 0; i < 8; i++)
@@ -729,7 +1380,7 @@ IWRAM_CODE void r_box(s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 materi
     queue_box(cv, material, mask);
 }
 
-IWRAM_CODE void r_box_mat(s32 px, s32 py, s32 pz, const s32 *m,
+LEGACY_MESH_CODE void r_box_mat(s32 px, s32 py, s32 pz, const s32 *m,
                           s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 material)
 {
     Vec3 cv[8];
@@ -742,7 +1393,7 @@ IWRAM_CODE void r_box_mat(s32 px, s32 py, s32 pz, const s32 *m,
     queue_box(cv, material, 31);
 }
 
-IWRAM_CODE static void queue_mesh(const Vec3 *cv, const Mesh *mesh)
+LEGACY_MESH_CODE static void queue_mesh(const Vec3 *cv, const Mesh *mesh)
 {
     const u8 *f = mesh->faces;
     s32 parent = -1;
@@ -758,9 +1409,15 @@ IWRAM_CODE static void queue_mesh(const Vec3 *cv, const Mesh *mesh)
     }
 }
 
-IWRAM_CODE void r_mesh(s32 px, s32 py, s32 pz, const s32 *m, const Mesh *mesh)
+LEGACY_MESH_CODE void r_mesh(s32 px, s32 py, s32 pz, const s32 *m, const Mesh *mesh)
 {
+#ifdef WITH_VRD_SH2_SCENE
+    // Sequential mesh submissions can reuse the existing transform cache.
+    // Avoid 576-byte stack frames in the city and nested garage menus.
+    Vec3 *cv=r_source_cache;
+#else
     Vec3 cv[MESH_MAX_VERTS];
+#endif
     const s8 *v = mesh->verts;
     for (s32 i = 0; i < mesh->vert_count; i++, v += 3) {
         s32 lx = v[0], ly = v[1], lz = v[2];
@@ -771,18 +1428,98 @@ IWRAM_CODE void r_mesh(s32 px, s32 py, s32 pz, const s32 *m, const Mesh *mesh)
     queue_mesh(cv, mesh);
 }
 
-IWRAM_CODE void r_mesh_world(const Vec3 *v, const Mesh *mesh)
+LEGACY_MESH_CODE void r_mesh_world(const Vec3 *v, const Mesh *mesh)
 {
+#ifdef WITH_VRD_SH2_SCENE
+    // Sequential mesh submissions can reuse the existing transform cache.
+    // Avoid 576-byte stack frames in the city and nested garage menus.
+    Vec3 *cv=r_source_cache;
+#else
     Vec3 cv[MESH_MAX_VERTS];
+#endif
     for (s32 i = 0; i < mesh->vert_count; i++) to_camera(v[i].x, v[i].y, v[i].z, &cv[i]);
     queue_mesh(cv, mesh);
 }
 
+/* Two-vertex source commands: clip in 3D, then clip to the visible pixel
+ * rectangle. Mode 4 requires 16-bit writes even for single pixels. No new
+ * vertex/frame buffers and no IWRAM allocation. */
+#ifdef WITH_RD_MODELS
+static s32 line_code(s32 x,s32 y){return (x<0?1:x>=SCREEN_W?2:0)|(y<0?4:y>=SCREEN_H?8:0);}
+static s32 line_clip(s32 *x0,s32 *y0,s32 *x1,s32 *y1){
+    for(s32 k=0;k<8;k++){
+        s32 a=line_code(*x0,*y0),b=line_code(*x1,*y1);
+        if(!(a|b))return 1;
+        if(a&b)return 0;
+        s32 code=a?a:b,x,y;
+        if(code&12){y=(code&4)?0:SCREEN_H-1;x=*x0+(s32)((long long)(*x1-*x0)*(y-*y0)/(*y1-*y0));}
+        else{x=(code&1)?0:SCREEN_W-1;y=*y0+(s32)((long long)(*y1-*y0)*(x-*x0)/(*x1-*x0));}
+        if(a){*x0=x;*y0=y;}else{*x1=x;*y1=y;}
+    }
+    return 0;
+}
+s32 r_source_line_cam(const Vec3 *a,const Vec3 *b,u8 color){
+    if(face_count>=MAX_FACES || (a->z<NEAR && b->z<NEAR) || (a->z>r_far && b->z>r_far))return 0;
+    Vec3 p=*a,q=*b;
+    if(p.z<NEAR || q.z<NEAR){
+        Vec3 *v=p.z<NEAR?&p:&q,*w=p.z<NEAR?&q:&p;
+        *v=near_intersection(v,w);
+    }
+    s32 x0=120+p.x*FOCAL/p.z,y0=80-p.y*FOCAL/p.z,x1=120+q.x*FOCAL/q.z,y1=80-q.y*FOCAL/q.z;
+    if(!line_clip(&x0,&y0,&x1,&y1))return 0;
+    Face *f=&faces[face_count];f->x[0]=x0;f->x[1]=x1;f->y[0]=y0;f->y[1]=y1;f->n=2;
+    s32 depth=(p.z+q.z)/2;f->color=fog(color,depth);insert_face(f,depth>1?depth-1:0,-1);return 1;
+}
+static __attribute__((noinline)) void draw_source_line(const Face *f){
+    s32 x=f->x[0],y=f->y[0],x1=f->x[1],y1=f->y[1],dx=x1-x,dy=y1-y;
+    s32 sx=dx<0?-1:1,sy=dy<0?-1:1;dx=dx<0?-dx:dx;dy=dy<0?-dy:dy;
+    s32 err=dx-dy;
+#ifdef WITH_PRESENTATION
+    u32 line_pair=raster_pair(f->color);
+#endif
+    for(;;){
+        if(!half_lines || !(y&1)){
+            volatile u16 *p=target+(half_lines?y>>1:y)*(SCREEN_W/2)+(x>>1);
+            u32 color=f->color;
+#ifdef WITH_PRESENTATION
+            color=(line_pair>>(((x^(r_dither_mode==2?y:0))&1)*8))&255;
+#elif defined(WITH_RD_SCENE_RUNTIME)
+            if(rd_native_color(color))color=(rd_material_pair[color-104]>>((x&1)*8))&255;
+#endif
+            u16 old=*p;*p=(x&1)?((old&255)|(color<<8)):((old&0xff00)|color);
+        }
+        if(x==x1&&y==y1)break;
+        s32 e=err*2;if(e> -dy){err-=dy;x+=sx;}if(e<dx){err+=dx;y+=sy;}
+    }
+}
+#endif
+
 IWRAM_CODE void r_flush(void)
 {
-    for (s32 b = BUCKETS - 1; b >= 0; b--)
-        for (s32 i = heads[b]; i >= 0; i = faces[i].next) {
+    for(s32 b=BUCKETS/2-1;b>=0;b--){
+        u32 pair=bucket_heads.packed[b];
+        if(pair==0xffffffffu)continue;
+        // GBA is little endian: high half is the farther bucket.
+        for(s32 phase=1;phase>=0;phase--)
+        for(s32 i=phase?(s32)pair>>16:(s16)pair;i>=0;i=faces[i].next){
             const Face *f = &faces[i];
+#ifdef WITH_RD_MODELS
+            if(f->n==2){draw_source_line(f);continue;}
+#endif
             fill_poly(f->x, f->y, f->n, f->color);
         }
+    }
+#ifdef __arm__
+    // Set presentation mode only when a complete scene has been rendered.
+    r_half_pending=half_lines;
+#else
+    if(half_lines){
+        // Test harness presents a full-size equivalent of the affine display.
+        for(s32 y=SCREEN_H/2-1;y>=0;y--){
+            volatile u16 *src=target+y*(SCREEN_W/2), *dst=target+y*SCREEN_W;
+            for(s32 x=0;x<SCREEN_W/2;x++)dst[x+SCREEN_W/2]=src[x];
+            for(s32 x=0;x<SCREEN_W/2;x++)dst[x]=src[x];
+        }
+    }
+#endif
 }

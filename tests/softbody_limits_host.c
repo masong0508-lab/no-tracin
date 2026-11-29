@@ -78,7 +78,7 @@ static void stationary_load(void)
     // A load impulse can temporarily raise the grip limit above 46,340.
     // Stationary contacts still produce exactly zero tyre force.
     for(s32 w=0;w<4;w++)hub_load[w]=298;
-    tyres(&car,0,0);
+    tyres(&car,0,0,(s32[3]){0,0,0});
     for(s32 k=0;k<3;k++)assert(accv[k]==0 && accw[k]==0);
     assert(car.spin==0 && car.skid==0);
 }

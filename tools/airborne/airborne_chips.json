@@ -1,0 +1,294 @@
+{
+  "2.0": {
+    "coprochi.bin": [
+      131072,
+      "e1a94d3fbfd5d542732555bf60268e73d66b3a06"
+    ],
+    "coproclo.bin": [
+      131072,
+      "9c4fa4092fd85f1d67be44f2ff91a907a87db51a"
+    ],
+    "drivehi.bin": [
+      131072,
+      "c2c7e9675c14ba41effa6f721602f6471b348758"
+    ],
+    "drivelo.bin": [
+      131072,
+      "db93fe1388d092916e1db526ea0fe72b35bf5ec0"
+    ],
+    "ds3rom0.bin": [
+      524288,
+      "fff693cb81e88bc00e048bb71406295fe7be5122"
+    ],
+    "ds3rom1.bin": [
+      524288,
+      "b7e9f724011a362e1fc17aa7a7a95841e01d5430"
+    ],
+    "ds3rom2.bin": [
+      524288,
+      "1e9193c1daf14fc0aeca6fab762f5753ec73435f"
+    ],
+    "ds3rom3.bin": [
+      524288,
+      "d61d9d6709a3a3c37c2652602e97fdee52e0e7cb"
+    ],
+    "ds3rom4.bin": [
+      524288,
+      "030dc90b7cabcd7fc5f231b09d2aa2eaf6e60b98"
+    ],
+    "ds3rom5.bin": [
+      524288,
+      "76556f48bdf14475260c268ebdb16ecb494b2f36"
+    ],
+    "ds3rom6.bin": [
+      524288,
+      "58e9d8379157bb69e323eb79332d644a32c70a6f"
+    ],
+    "ds3rom7.bin": [
+      524288,
+      "5d4945d77191ee44b4fbf125bc0816217321829e"
+    ],
+    "dsk2phi.bin": [
+      524288,
+      "c089248a7dfadf2eba3134fe40ebb777c115a886"
+    ],
+    "dsk2plo.bin": [
+      524288,
+      "47f0608c2b0ab983681de021a16b1d10d4feb800"
+    ],
+    "hdrivair.200e": [
+      2048,
+      "e302880dbca53ee725108ca4f7e45a176e85e96d"
+    ],
+    "hdrivair.210e": [
+      2048,
+      "92799a7a73f545dad6684eacf7009a6c4d52d8f7"
+    ],
+    "ms2pics.hi": [
+      131072,
+      "f25cfdc8f8fa77bcca2723335f76ba8a7d790eec"
+    ],
+    "ms2pics.lo": [
+      131072,
+      "66f0a54979bd83a940f226a8b3a9cf2eb3eaa908"
+    ],
+    "obj0h.bin": [
+      131072,
+      "e095e40bb1ebda7c9ff04a5086c10ab41dec2f16"
+    ],
+    "obj0l.bin": [
+      131072,
+      "9d3419f2c1aa65ddfe9ace4e70ca1212d634afbf"
+    ],
+    "obj1h.bin": [
+      131072,
+      "daa16f727f2f500172f88b69d6931aa0fa13641b"
+    ],
+    "obj1l.bin": [
+      131072,
+      "e9232f5bf439bf4e1cf99cc7e81b7f9550563f15"
+    ],
+    "obj2h.bin": [
+      131072,
+      "90e380ff87538c7d557cf005a4a5bcedc250eb72"
+    ],
+    "obj2l.bin": [
+      131072,
+      "17f05e906c41b804fe99dd6cd8acbade919a6a10"
+    ],
+    "roads0.bin": [
+      524288,
+      "abe9d73e74d4f0308f07cbe9c18c8a77456fdbc7"
+    ],
+    "roads1.bin": [
+      524288,
+      "c73933d7e46f3c63c4ca86af40eb4f0abb09aedf"
+    ],
+    "roads2.bin": [
+      524288,
+      "839de8486bb7489f059b5a629ab229ad96de7eac"
+    ],
+    "roads3.bin": [
+      524288,
+      "d474892443db2f0710c2be0d6b90735a2fbee12a"
+    ],
+    "sboot.bin": [
+      65536,
+      "853f4b813ff70fe74cd87e92131c46fca045610d"
+    ],
+    "stesthi.bin": [
+      131072,
+      "002a5d213ba8ec76ad83a87d76aefbd98b1e4c94"
+    ],
+    "stestlo.bin": [
+      131072,
+      "7951d4c8cf0b28b4fac3fe172ea3bc56f61bd9ff"
+    ],
+    "univhi.bin": [
+      131072,
+      "34170dd48aa77fe93f0c890a4878f3d370dae9b1"
+    ],
+    "univlo.bin": [
+      131072,
+      "e7d3e2107f17579549d09b1bb58fbab647343a61"
+    ],
+    "wavehi.bin": [
+      131072,
+      "4309774e482cb97a074884e84358618512dc4f77"
+    ],
+    "wavelo.bin": [
+      131072,
+      "8c0ae74b2adce312c41bea95dc3b4f55bc3f8b6d"
+    ],
+    "xboot.bin": [
+      65536,
+      "038eec17e678f2755239d6795acfda621796802e"
+    ]
+  },
+  "2.7": {
+    "drive.hi": [
+      131072,
+      "d0362b8bd438cd7dfa9ff7cf71307f44c2cfe843"
+    ],
+    "drive.lo": [
+      131072,
+      "d4b96d8391ff3cf0ea24dfcd8930dd06bfa9d6ce"
+    ],
+    "ds3rom.0": [
+      524288,
+      "fff693cb81e88bc00e048bb71406295fe7be5122"
+    ],
+    "ds3rom.1": [
+      524288,
+      "13596f7acb58fba78d6e4f2ac7bb21d9d2589668"
+    ],
+    "ds3rom.2": [
+      524288,
+      "3548412ccdfa9b482942c78778f05d67eb7835ea"
+    ],
+    "ds3rom.3": [
+      524288,
+      "c9ff50b931c25fe86bde3eb0aae2350c29766438"
+    ],
+    "ds3rom.4": [
+      524288,
+      "47d0f3ff973166d818877996c45dccf1d3a85fe1"
+    ],
+    "ds3rom.5": [
+      524288,
+      "8bd927a56fe99f7db96d203c1daeb8c8c83f2c17"
+    ],
+    "ds3rom.6": [
+      524288,
+      "95689ab7cb18af54ff09aebf223f6346f13dfd7b"
+    ],
+    "ds3rom.7": [
+      524288,
+      "4e5dd009ed11d299c546451141920dc1dc74a529"
+    ],
+    "dskpics.hi": [
+      524288,
+      "ed0ebf8a9a9514d810242b9b552126f6717f9e25"
+    ],
+    "dskpics.lo": [
+      524288,
+      "4cb23cedc500c1509dc875c3291a5771c8473f73"
+    ],
+    "hdrivair.200e": [
+      2048,
+      "e302880dbca53ee725108ca4f7e45a176e85e96d"
+    ],
+    "hdrivair.210e": [
+      2048,
+      "92799a7a73f545dad6684eacf7009a6c4d52d8f7"
+    ],
+    "ms2cproc.0h": [
+      131072,
+      "a94e8836cdc147cea5816b99b8a1ad5ff669d984"
+    ],
+    "ms2cproc.0l": [
+      131072,
+      "1a903d889f48604bd8d2d9a0bda4ee20e7ad968b"
+    ],
+    "ms2pics.hi": [
+      131072,
+      "f25cfdc8f8fa77bcca2723335f76ba8a7d790eec"
+    ],
+    "ms2pics.lo": [
+      131072,
+      "66f0a54979bd83a940f226a8b3a9cf2eb3eaa908"
+    ],
+    "ms2univ.hi": [
+      131072,
+      "f35239efebe914e0745a77b6ecfe2d518a90aa9d"
+    ],
+    "ms2univ.lo": [
+      131072,
+      "35868c74e9aac6b16a18b67d0136183ea8a8232f"
+    ],
+    "objects.0h": [
+      131072,
+      "6a455173c38e80093f58bdc322cffcf25e70b6ae"
+    ],
+    "objects.0l": [
+      131072,
+      "f1daf32117236401f3cb97f332708632003e55f8"
+    ],
+    "objects.1h": [
+      131072,
+      "9b9456e144a48fb73c5e084b33345667eed4905e"
+    ],
+    "objects.1l": [
+      131072,
+      "5cd63d4eee00d90fe29fb9697b6a0ea6b86704ae"
+    ],
+    "objects.2h": [
+      131072,
+      "4b6e0134a806bcc9bd56432737047f86d0a16424"
+    ],
+    "objects.2l": [
+      131072,
+      "080c5a21cb76edcb55d1c2488e9d91cf29cb0665"
+    ],
+    "roads.0": [
+      524288,
+      "914996c5b7905f1c20fcda6972af88debbee59cd"
+    ],
+    "roads.1": [
+      524288,
+      "f041a269f35a9d187c90241c5b64173663ad5268"
+    ],
+    "roads.2": [
+      524288,
+      "1daf5a014e9bef15466b282bcca2395fec2b0628"
+    ],
+    "roads.3": [
+      524288,
+      "2cf06d6c73be11cf10515246fca2baa05ce5091b"
+    ],
+    "sboota.bin": [
+      65536,
+      "c547b869a3a37a82fb46584fe0ef0cfe21a4f882"
+    ],
+    "stest.0h": [
+      131072,
+      "e38ec5ce245f98bfe8084ba684bffc85dc19d3be"
+    ],
+    "stest.0l": [
+      131072,
+      "d88efb8cc30322a8332a1f50de775a204758e176"
+    ],
+    "wave1.hi": [
+      131072,
+      "b56d0c40a7a3c4e4bd17eaf5603c528d17de424f"
+    ],
+    "wave1.lo": [
+      131072,
+      "acfc1b3ce03bd8ce268f00ab76ace6134ad359c3"
+    ],
+    "xboota.bin": [
+      65536,
+      "9f90ae3a47eb1ef00c3ec3661f60402c2eae2108"
+    ]
+  }
+}

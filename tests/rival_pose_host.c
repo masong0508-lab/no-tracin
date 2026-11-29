@@ -4,7 +4,18 @@
 #include <stdio.h>
 #include "race.c"
 
+// Source geometry pulls in the raster section. A pose-only test must never
+// actually fill scanlines; keep that assertion while satisfying the host link.
+void hspan(volatile u16 *p,s32 count,u32 value){(void)p;(void)count;(void)value;assert(0 && "Pose fixture must not rasterize");}
+
 static s32 drawn[9], draw_x, draw_y, draw_z, draw_calls, view_depth;
+
+// Link shared IWRAM race code without invoking physics or audio in this pose-only fixture.
+s32 sb_valid(const Car *c) { (void)c; return 0; }
+void sb_add_velocity(Car *c,s32 vx,s32 vz) { (void)c; (void)vx; (void)vz; assert(0 && "Unexpected frame impulse"); }
+s32 sb_push(s32 x,s32 y,s32 z,s32 radius,s32 vx,s32 vz,s32 *px,s32 *pz) { (void)x; (void)y; (void)z; (void)radius; (void)vx; (void)vz; (void)px; (void)pz; assert(0 && "Unexpected collision"); return 0; }
+void sound_play(s32 sfx) { (void)sfx; assert(0 && "Unexpected sound"); }
+
 
 #ifndef TEST_ORIGINAL_ROM
 const TrackDef g_tracks[TRACK_COUNT] = {{0}};
@@ -60,8 +71,10 @@ s32 __wrap_r_visible(s32 x, s32 z, s32 radius)
 
 s32 __wrap_r_depth(s32 x, s32 z, s32 *side)
 {
-    (void)x; (void)z;
+    // The production dispatcher now uses r_depth/frustum rejection directly
+    // instead of r_visible. Model every sentinel rival as behind the camera.
     *side = 0;
+    if(x!=rivals[0].x || z!=rivals[0].z)return -1;
     return view_depth;
 }
 

@@ -5,10 +5,19 @@
 #include "softbody.h"
 #include "game.h"
 #include "sound.h"
+#ifdef WITH_SOURCE_MUSIC
+#include "source_music.h"
+#endif
 #include "hud.h"
 #include "world.h"
 #include "font.h"
 #include "tune.h"
+#include "vr_cheats.h"
+#include "rd_surface.h"
+#ifdef WITH_VRD_STUNT_GARAGE
+#include "track.h"
+#include "vrd32x_vehicle.h"
+#endif
 
 u8 g_opt[OPT_COUNT];
 
@@ -27,17 +36,57 @@ static const OptDef defs[OPT_COUNT] = {
     [OPT_SHAKE]    = { "CAMERA SHAKE", 2, { "ON", "OFF" } },
     [OPT_UNITS]    = { "SPEED UNITS",  2, { "MPH", "KMH" } },
     [OPT_GHOST]    = { "GHOST CAR",    2, { "ON", "OFF" } },
-    [OPT_HUD]      = { "HUD",          2, { "FULL", "CLEAN" } },
+    [OPT_HUD]      = { "HUD",          3, { "FULL", "CLEAN", "FULL + FPS" } },
     [OPT_SOUND]    = { "SOUND",        3, { "ON", "NO ENGINE", "OFF" } },
     [OPT_AUTOSAVE] = { "AUTOSAVE",     2, { "ON", "OFF" } },
     [OPT_PHYSICS]  = { "HANDLING",     4, { "SOFT-BODY", "ARCADE", "HARD STYLE", "RACE STYLE" } },
-    [OPT_MOTION]   = { "MOTION PHYS",  2, { "ORIGINAL", "NEWTON" } },
+#ifdef WITH_RD_CLASSIC
+    [OPT_MOTION]   = { "MOTION ENGINE",  3, { "ORIGINAL", "NEWTON", "RD CLASSIC" } },
+#else
+    [OPT_MOTION]   = { "MOTION ENGINE",  2, { "ORIGINAL", "NEWTON" } },
+#endif
+#ifdef WITH_RD_SOURCE
+    [OPT_LOOP_AID] = { "RD LOOP AID", 2, { "ON", "OFF" } },
+#endif
+#ifdef WITH_VRD_PIT_START
+    [OPT_VR_START] = { "VR START", 2, { "GRID", "PIT INTRO" } },
+#endif
+    [OPT_RENDER_RANGE] = { "3D VIEW RANGE", 6, { "FULL", "BALANCED", "FAST", "TURBO", "FAST WIDE", "MAX FPS" } },
+#ifdef WITH_PRESENTATION
+    [OPT_GRAPHICS] = { "3D ENGINE", 4, { "SOURCE FAST", "GENESIS FPS", "AUTO HD", "REMASTER" } },
+    [OPT_DITHER] = { "SHADING", 3, { "SOURCE", "SMOOTH", "FINE DOTS" } },
+    [OPT_REPLAY] = { "REPLAY", 4, { "MANUAL", "HD ARCADE", "RD GENESIS", "OFF" } },
+    [OPT_AIR_ASSIST] = { "FLIGHT ASSIST", 2, { "GUIDED", "RAW" } },
+#endif
 };
-// The order the options menu lists them in.
-static const u8 opt_order[OPT_COUNT] = {
-    OPT_PHYSICS, OPT_MOTION, OPT_GRAVITY, OPT_ENGINE, OPT_TYRES, OPT_CRASHES, OPT_SPEED, OPT_SLOWMO,
-    OPT_TIME, OPT_PAINT, OPT_SHAKE, OPT_UNITS, OPT_GHOST, OPT_HUD, OPT_SOUND, OPT_AUTOSAVE,
+// Keep persistent option IDs unchanged; organize only their presentation.
+#define OPT_LAB 255
+static const u8 opt_drive[]={OPT_LAB,OPT_MOTION,OPT_PHYSICS,
+#ifdef WITH_RD_SOURCE
+    OPT_LOOP_AID,
+#endif
+    OPT_GRAVITY,OPT_ENGINE,OPT_TYRES,OPT_CRASHES,OPT_SPEED,OPT_SLOWMO,
+#ifdef WITH_PRESENTATION
+    OPT_AIR_ASSIST,
+#endif
 };
+static const u8 opt_display[]={
+#ifdef WITH_PRESENTATION
+    OPT_GRAPHICS,OPT_DITHER,
+#endif
+    OPT_RENDER_RANGE,OPT_TIME,OPT_PAINT,OPT_SHAKE,OPT_UNITS,OPT_HUD};
+static const u8 opt_race[]={
+#ifdef WITH_PRESENTATION
+    OPT_REPLAY,
+#endif
+#ifdef WITH_VRD_PIT_START
+    OPT_VR_START,
+#endif
+    OPT_GHOST};
+static const u8 opt_system[]={OPT_SOUND,OPT_AUTOSAVE};
+static const struct {const char *name; const u8 *rows; u8 n;} opt_tabs[]={
+    {"DRIVE",opt_drive,sizeof(opt_drive)}, {"VIDEO",opt_display,sizeof(opt_display)},
+    {"RACE",opt_race,sizeof(opt_race)}, {"SYSTEM",opt_system,sizeof(opt_system)}};
 
 static const u16 paints[7] = {
     RGB15(31, 5, 3), RGB15(4, 10, 31), RGB15(4, 26, 6), RGB15(31, 24, 4),
@@ -72,12 +121,37 @@ void options_apply(void)
     // Existing option slot 14 is preserved in SRAM; only its allowed values
     // expand. Original physics remain exactly as before for values 0 and 1.
     car_physics_profile = g_opt[OPT_PHYSICS];
-    car_softbody = car_physics_profile == CAR_PHYS_SOFT_BODY;
+    car_softbody = car_physics_profile == CAR_PHYS_SOFT_BODY || rd_slot()>=0;
     // Reuse opt[15], formerly reserved in the existing 16-byte NTR2 save.
     car_motion_profile = g_opt[OPT_MOTION];
+#ifdef WITH_RD_SOURCE
+    rd_loop_aid = g_opt[OPT_LOOP_AID]==0;
+#endif
+#ifdef WITH_RD_CLASSIC
+    // Classic uses the same physical chassis/contacts, not an arcade rail.
+    if(car_motion_profile==CAR_MOTION_RD_CLASSIC)car_softbody=1;
+#endif
+#ifdef WITH_VRD_NATIVE_SCALE
+    // Geometry scale is a property of the source course, not the solver.
+    vrd32x_set_native_scale(1);
+#endif
     tune_apply();                      // the physics lab's sliders on top of the presets
+#ifdef WITH_GENESIS_CHEATS
+    if(vr_cheat_run.response){
+        car_power=vr_cheat_response(car_power,192000);
+        tn.a0=vr_cheat_response(tn.a0,48);
+        tn.brake=vr_cheat_response(tn.brake,93);
+        tn.v0=tn.a0?car_power/tn.a0:0;
+    }
+#endif
     g_units_kmh = g_opt[OPT_UNITS];
+#ifdef WITH_PRESENTATION
+    r_style_set(g_opt[OPT_GRAPHICS],g_opt[OPT_DITHER]);
+#endif
     r_init_palette(g_opt[OPT_TIME], paint_color(0));
+#ifdef WITH_VRD_STUNT_GARAGE
+    if(!g_track)r_stunt_vehicle_palette(g_stunt_vehicle);
+#endif
     sound_mode(g_opt[OPT_SOUND]);
 }
 
@@ -106,7 +180,13 @@ void menu_freeze(void)
 {
     // The page just presented is the front one.
     volatile u16 *front = back_page() == VRAM_PAGE0 ? VRAM_PAGE1 : VRAM_PAGE0;
-    dma_copy32(frozen, (const void *)front, SCREEN_W * SCREEN_H / 4);
+    if(g_present_half){
+        for(s32 y=0;y<SCREEN_H/2;y++){
+            const void *row=(const void *)(front+y*(SCREEN_W/2));
+            dma_copy32(frozen+y*SCREEN_W,row,SCREEN_W/4);
+            dma_copy32(frozen+y*SCREEN_W+SCREEN_W/2,row,SCREEN_W/4);
+        }
+    }else dma_copy32(frozen, (const void *)front, SCREEN_W * SCREEN_H / 4);
 }
 
 static void rect(s32 x0, s32 y0, s32 x1, s32 y1, u32 c)
@@ -185,7 +265,7 @@ static s32 menu_top(s32 rows)
 static void frame_end(void)
 {
     hud_begin();
-    present();
+    sound_menu_tick();present();
 }
 
 // Keys pressed this frame, with auto-repeat on the d-pad.
@@ -209,6 +289,10 @@ static s32 idle(u16 k, s32 *first)
     if (k || *first) { *first = 0; return 0; }
     while (REG_VCOUNT >= SCREEN_H) {}
     while (REG_VCOUNT < SCREEN_H) {}
+    sound_menu_tick();
+#ifdef WITH_SOURCE_MUSIC
+    music_tick();
+#endif
     return 1;
 }
 
@@ -239,61 +323,41 @@ static void menu_tune(void);
 
 void menu_options(void)
 {
-    // Row 0 opens the physics lab, then the options, then DONE.
-    s32 sel = 0, n = OPT_COUNT + 2, frame = 0, first = 1;
-    // 13 clearly legible lines fit the 240x160 options panel; scrolling
-    // preserves access to Autosave and DONE without clipping.
-    const s32 visible = 13;
-    s32 top = 0;
+    s32 tab=0,sel=0,frame=0,first=1;
     flush_keys();
-    for (;;) {
-        u16 k = menu_keys();
-        if (k & KEY_UP)   sel = (sel + n - 1) % n;
-        if (k & KEY_DOWN) sel = (sel + 1) % n;
-        if (sel == 0 && (k & (KEY_RIGHT | KEY_A))) {
-            sound_play(SFX_CHECKPOINT);
-            menu_tune();
-            flush_keys();
-            first = 1;
-            continue;
+    for(;;){
+        u16 k=menu_keys();
+        if(k&(KEY_L|KEY_R)){tab=(tab+((k&KEY_L)?3:1))&3;sel=0;sound_play(SFX_BEEP);}
+        s32 n=opt_tabs[tab].n;
+        if(k&KEY_UP)sel=(sel+n-1)%n;
+        if(k&KEY_DOWN)sel=(sel+1)%n;
+        s32 o=opt_tabs[tab].rows[sel];
+        if(k&(KEY_B|KEY_START)){if(!g_opt[OPT_AUTOSAVE])save_system();return;}
+        if(o==OPT_LAB && (k&(KEY_A|KEY_RIGHT))){sound_play(SFX_CHECKPOINT);menu_tune();flush_keys();first=1;continue;}
+        if(o!=OPT_LAB && (k&(KEY_LEFT|KEY_RIGHT|KEY_A))){
+            s32 count=defs[o].count;g_opt[o]=(g_opt[o]+((k&KEY_LEFT)?count-1:1))%count;
+            options_apply();sound_play(SFX_BEEP);
         }
-        if (sel > 0 && sel <= OPT_COUNT && (k & (KEY_LEFT | KEY_RIGHT | KEY_A))) {
-            s32 o = opt_order[sel - 1], c = defs[o].count;
-            g_opt[o] = (g_opt[o] + ((k & KEY_LEFT) ? c - 1 : 1)) % c;
-            options_apply();
-            sound_play(SFX_BEEP);
+        if(g_opt[OPT_PAINT]==PAINT_RAINBOW)r_set_paint(paint_color(frame));frame++;
+        if(idle(k,&first))continue;
+        frame_begin("OPTIONS",12);
+        for(s32 i=0;i<4;i++){
+            s32 x=17+i*52;if(i==tab)rect(x,24,x+50,34,C_HILITE);
+            text(x+3,26,opt_tabs[i].name,i==tab?C_YELLOW:C_GREY,1);
         }
-        if ((k & KEY_B) || (sel == n - 1 && (k & (KEY_A | KEY_START)))) {
-            if (!g_opt[OPT_AUTOSAVE]) save_system();
-            return;
+        for(s32 i=0;i<n;i++){
+            s32 y=39+i*8,id=opt_tabs[tab].rows[i];
+            if(i==sel)rect(18,y-1,222,y+7,C_HILITE);
+            text(23,y,id==OPT_LAB?"PHYSICS LAB":defs[id].name,i==sel?C_YELLOW:C_WHITE,1);
+            text_r(217,y,id==OPT_LAB?(tune_stock()?"STOCK >":"TUNED >"):defs[id].values[g_opt[id]],i==sel?C_CYAN:C_GREY);
         }
-        if (g_opt[OPT_PAINT] == PAINT_RAINBOW) r_set_paint(paint_color(frame));
-        frame++;
-        if (idle(k, &first)) continue;
-
-        if (sel < top) top = sel;
-        if (sel >= top + visible) top = sel - visible + 1;
-        frame_begin("OPTIONS", 10);
-        s32 y = menu_top(10) - 4;
-        for (s32 i = top; i < n && i < top + visible; i++, y += 8) {
-            if (i == sel) rect(20, y - 1, 220, y + 7, C_HILITE);
-            if (i == n - 1) { text_c(y, "DONE", i == sel ? C_YELLOW : C_WHITE, 1); break; }
-            if (i == 0) {
-                text(26, y, "PHYSICS LAB", i == sel ? C_YELLOW : C_WHITE, 1);
-                text_r(216, y, tune_stock() ? "STOCK >" : "TUNED >", i == sel ? C_CYAN : C_GREY);
-                continue;
-            }
-            s32 o = opt_order[i - 1];
-            text(26, y, defs[o].name, i == sel ? C_YELLOW : C_WHITE, 1);
-            const char *v = defs[o].values[g_opt[o]];
-            if (i == sel) {
-                text(118, y, "<", C_CYAN, 1);
-                text_r(216, y, ">", C_CYAN);
-                text_r(208, y, v, C_CYAN);
-            } else text_r(208, y, v, C_GREY);
-        }
-        if (top > 0) text_r(211, 26, "^", C_CYAN);
-        if (top + visible < n) text_r(211, 140, "v", C_CYAN);
+        const char *hint="L/R TABS  LEFT/RIGHT CHANGE";
+#ifdef WITH_PRESENTATION
+        if(o==OPT_GRAPHICS){static const char *const h[]={"SOURCE ART / FAST TIMING","RD: 5 FPS / FULL PHYSICS","ADAPTIVE DETAIL","SMOOTH + HIGH DETAIL"};hint=h[g_opt[o]];}
+#endif
+        if(o==OPT_MOTION)hint="MOTION / DRIVETRAIN MODEL";
+        if(o==OPT_PHYSICS)hint="STEERING + TYRE RESPONSE";
+        text_c(130,hint,C_CYAN,1);text_c(142,"L/R TAB   B/START DONE",C_WHITE,1);
         frame_end();
     }
 }
@@ -494,6 +558,58 @@ void menu_cheats(void)
     }
 }
 
+#ifdef WITH_GENESIS_CHEATS
+// Enter from MODE SELECT with SELECT. Real edge presses are required for
+// unlock; menu auto-repeat cannot advance the sequence.
+void menu_genesis_cheats(void){
+    if(!vr_cheat_unlocked){
+        u16 prev=~REG_KEYINPUT&1023; s32 state=0,first=1;
+        for(;;){
+            u16 keys=~REG_KEYINPUT&1023,pressed=keys&~prev;prev=keys;
+            if(pressed&(KEY_START|KEY_SELECT))return;
+            if(pressed){state=vr_cheat_unlock_step(state,pressed);if(state==10){vr_cheat_unlocked=1;sound_play(SFX_BEST);break;}}
+            if(idle(pressed,&first))continue;
+            frame_begin("VR CHEATS LOCKED",7);
+            s32 y=menu_top(7);char buf[24];
+            text_c(y,"ENTER KONAMI CODE",C_WHITE,1);
+            text_c(y+14,"UP UP DOWN DOWN",C_CYAN,1);
+            text_c(y+24,"LEFT RIGHT LEFT RIGHT B A",C_CYAN,1);
+            put(put_num(put(buf,"PROGRESS "),state),"/10");
+            text_c(y+39,buf,C_YELLOW,1);text_c(y+56,"START / SELECT BACK",C_GREY,1);
+            frame_end();
+        }
+    }
+    s32 sel=0,first=1;flush_keys();
+    for(;;){
+        u16 k=menu_keys();
+        if(k&(KEY_B|KEY_START|KEY_SELECT))return;
+        if(k&KEY_UP)sel=(sel+VC_GROUPS)%(VC_GROUPS+1);
+        if(k&KEY_DOWN)sel=(sel+1)%(VC_GROUPS+1);
+        if(k&KEY_A){
+            if(sel==VC_GROUPS){vr_cheat_reset();sound_play(SFX_BEEP);}
+            else{
+                const VrCheatGroup *g=&vr_cheat_groups[sel];const char *items[7];
+                for(s32 i=0;i<g->count;i++)items[i]=g->choices[i].label;
+                s32 c=menu_list(g->name,items,g->count);
+                if(c>=0)vr_cheat_select(sel,c);
+            }
+            flush_keys();first=1;
+        }
+        if(idle(k,&first))continue;
+        frame_begin("VR ARCADE CHEATS",12);s32 y=menu_top(12);
+        for(s32 i=0;i<VC_GROUPS;i++,y+=10){
+            if(i==sel)rect(24,y-2,216,y+8,C_HILITE);
+            text(28,y,vr_cheat_groups[i].name,i==sel?C_YELLOW:C_WHITE,1);
+            text_r(211,y,vr_cheat_selection[i]?"ON":"OFF",vr_cheat_selection[i]?C_CYAN:C_GREY);
+        }
+        if(sel==VC_GROUPS)rect(24,y-2,216,y+8,C_HILITE);
+        text_c(y,"CLEAR ALL",sel==VC_GROUPS?C_YELLOW:C_WHITE,1);
+        text_c(y+12,"VR ARCADE ONLY / NO RECORDS",C_GREY,1);
+        frame_end();
+    }
+}
+#endif
+
 // ---------------------------------------------------------------- saves
 
 // Battery SRAM, 32 KB, byte access only. The tag tells emulators the save type.
@@ -506,6 +622,36 @@ static const char sram_tag[] __attribute__((used, aligned(4))) = "SRAM_V113";
 #define SLOT_BASE  0x0100
 #define SLOT_SIZE  0x0200
 #define GHOST_BASE 0x0800
+#define RANGE_MAGIC 0x31475256u
+#ifdef WITH_RD_SOURCE
+#define LOOP_AID_MAGIC 0x3144414Cu
+#define LOOP_AID_SAVE_AT 0x7DA0u
+#endif
+#ifdef WITH_VRD_PIT_START
+#define VR_START_MAGIC 0x31544950u
+#define VR_START_SAVE_AT 0x7E80u // beyond the two alternate race record banks
+void save_vr_start(void){save_blob(VR_START_MAGIC,VR_START_SAVE_AT,&g_opt[OPT_VR_START],1);}
+#endif
+#define RANGE_SAVE_AT 0x7D40u // separate from legacy 16-byte settings and tuning blob
+#ifdef WITH_PRESENTATION
+#define PRESENTATION_MAGIC 0x31524750u
+#define PRESENTATION_SAVE_AT 0x7EC0u
+static void presentation_load(void){
+    if(!load_blob(PRESENTATION_MAGIC,PRESENTATION_SAVE_AT,g_opt+OPT_GRAPHICS,4))
+        for(s32 i=OPT_GRAPHICS;i<OPT_COUNT;i++)g_opt[i]=0;
+    for(s32 i=OPT_GRAPHICS;i<OPT_COUNT;i++)if(g_opt[i]>=defs[i].count)g_opt[i]=0;
+}
+#endif
+#ifdef WITH_VRD_STUNT_GARAGE
+#define STUNT_VEHICLE_MAGIC 0x31564353u
+#define STUNT_VEHICLE_SAVE_AT 0x7D60u
+void save_stunt_vehicle(void){save_blob(STUNT_VEHICLE_MAGIC,STUNT_VEHICLE_SAVE_AT,&g_stunt_vehicle,1);}
+#ifdef WITH_VRD_RACE_GARAGE
+#define RACE_VEHICLE_MAGIC 0x31564352u
+#define RACE_VEHICLE_SAVE_AT 0x7D80u
+void save_race_vehicle(void){save_blob(RACE_VEHICLE_MAGIC,RACE_VEHICLE_SAVE_AT,&g_vrd_race_vehicle,1);}
+#endif
+#endif
 
 typedef struct {
     u32 magic;
@@ -554,6 +700,22 @@ void save_system(void)
     sv.sum = checksum(&sv, sizeof(sv) - 4);
     sram_write(GHOST_BASE, ghost, *count * 12);
     sram_write(0, &sv, sizeof(sv));
+    save_blob(RANGE_MAGIC,RANGE_SAVE_AT,&g_opt[OPT_RENDER_RANGE],1);
+#ifdef WITH_PRESENTATION
+    save_blob(PRESENTATION_MAGIC,PRESENTATION_SAVE_AT,g_opt+OPT_GRAPHICS,4);
+#endif
+#ifdef WITH_VRD_PIT_START
+    save_vr_start();
+#endif
+#ifdef WITH_RD_SOURCE
+    save_blob(LOOP_AID_MAGIC,LOOP_AID_SAVE_AT,&g_opt[OPT_LOOP_AID],1);
+#endif
+#ifdef WITH_VRD_STUNT_GARAGE
+    save_stunt_vehicle();
+#ifdef WITH_VRD_RACE_GARAGE
+    save_race_vehicle();
+#endif
+#endif
 }
 
 void save_init(void)
@@ -561,14 +723,44 @@ void save_init(void)
     (void)*(volatile const char *)sram_tag;
     *(volatile u16 *)0x04000204 |= 0x0003;     // SRAM wait states (8 cycles)
     tune_load();
+#ifdef WITH_VRD_STUNT_GARAGE
+    if(!load_blob(STUNT_VEHICLE_MAGIC,STUNT_VEHICLE_SAVE_AT,&g_stunt_vehicle,1) || g_stunt_vehicle>=STUNT_VEHICLE_COUNT)g_stunt_vehicle=STUNT_ORIGINAL;
+#ifdef WITH_VRD_RACE_GARAGE
+    if(!load_blob(RACE_VEHICLE_MAGIC,RACE_VEHICLE_SAVE_AT,&g_vrd_race_vehicle,1) || g_vrd_race_vehicle>=3)g_vrd_race_vehicle=0;
+#endif
+#endif
     SysSave sv;
     sram_read(0, &sv, sizeof(sv));
     if ((sv.magic != SYS_MAGIC && sv.magic != SYS_OLD) || sv.sum != checksum(&sv, sizeof(sv) - 4)) {
         for (s32 i = 0; i < OPT_COUNT; i++) g_opt[i] = 0;
+#ifdef WITH_VRD_SH2_SCENE
+        // The verified three-lap source course preset for new saves only.
+        // Existing SRAM preferences and all optional profiles are unchanged.
+        g_opt[OPT_PHYSICS] = CAR_PHYS_ARCADE;
+#endif
+#ifdef WITH_VRD_PIT_START
+        // Course selection can save this preference before the first system save.
+        if(!load_blob(VR_START_MAGIC,VR_START_SAVE_AT,&g_opt[OPT_VR_START],1) || g_opt[OPT_VR_START]>1)g_opt[OPT_VR_START]=0;
+#endif
+#ifdef WITH_PRESENTATION
+        presentation_load();
+#endif
         return;
     }
-    for (s32 i = 0; i < OPT_COUNT; i++)
+#ifdef WITH_PRESENTATION
+    presentation_load();
+#endif
+    for (s32 i = 0; i < 16; i++)
         g_opt[i] = sv.opt[i] < defs[i].count ? sv.opt[i] : 0;
+    if (!load_blob(RANGE_MAGIC,RANGE_SAVE_AT,&g_opt[OPT_RENDER_RANGE],1) || g_opt[OPT_RENDER_RANGE]>=6)
+        g_opt[OPT_RENDER_RANGE]=0;
+#ifdef WITH_RD_SOURCE
+    if(!load_blob(LOOP_AID_MAGIC,LOOP_AID_SAVE_AT,&g_opt[OPT_LOOP_AID],1) || g_opt[OPT_LOOP_AID]>1)
+        g_opt[OPT_LOOP_AID]=0;
+#endif
+#ifdef WITH_VRD_PIT_START
+    if(!load_blob(VR_START_MAGIC,VR_START_SAVE_AT,&g_opt[OPT_VR_START],1) || g_opt[OPT_VR_START]>1)g_opt[OPT_VR_START]=0;
+#endif
     g_rec = sv.rec;
     if (sv.magic == SYS_OLD) {
         // The Stunt Park lap, its ghost and the stars were all somewhere
@@ -634,6 +826,19 @@ s32 load_blob(u32 magic, u32 at, void *p, u32 n)
 void save_erase(void)
 {
     for (u32 i = 0; i < SLOT_BASE + 3 * SLOT_SIZE; i++) SRAM[i] = 0;
+#ifdef WITH_PRESENTATION
+    for(s32 i=OPT_GRAPHICS;i<OPT_COUNT;i++)g_opt[i]=0;
+    save_blob(PRESENTATION_MAGIC,PRESENTATION_SAVE_AT,g_opt+OPT_GRAPHICS,4);
+#endif
+#ifdef WITH_VRD_PIT_START
+    g_opt[OPT_VR_START]=0;save_vr_start();
+#endif
+#ifdef WITH_VRD_STUNT_GARAGE
+    g_stunt_vehicle=STUNT_ORIGINAL;save_stunt_vehicle();
+#ifdef WITH_VRD_RACE_GARAGE
+    g_vrd_race_vehicle=0;save_race_vehicle();
+#endif
+#endif
 }
 
 s32 menu_slot(const char *title, s32 saving)
@@ -675,3 +880,32 @@ s32 menu_slot(const char *title, s32 saving)
         frame_end();
     }
 }
+
+#ifdef WITH_SOURCE_MUSIC
+void menu_music(void){
+    s32 sel=music_selected(),first=1;flush_keys();
+    for(;;){
+        u16 k=menu_keys();
+        if(k&(KEY_LEFT|KEY_UP))sel=(sel+music_count()-1)%music_count();
+        if(k&(KEY_RIGHT|KEY_DOWN))sel=(sel+1)%music_count();
+        if((k&(KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN))&&!music_auto_enabled())music_select(sel);
+        if(k&KEY_R){music_set_auto(!music_auto_enabled());if(!music_auto_enabled())music_select(sel);}
+        if(k&KEY_A){if(music_auto_enabled()){music_set_auto(0);music_play(sel);}else if(music_active())music_stop();else music_play(sel);}
+        if(k&KEY_SELECT){music_set_auto(0);music_stop();}
+        if(k&KEY_L){music_next_menu_source();if(music_auto_enabled())sel=music_selected();}
+        if(k&(KEY_B|KEY_START))return;
+        if(idle(k,&first))continue;
+        frame_begin("MUSIC LIBRARY",10);
+        s32 y=menu_top(10);char cue[]="CUE ID: 00";const char *hex="0123456789ABCDEF";s32 id=music_cue(sel);cue[8]=hex[(id>>4)&15];cue[9]=hex[id&15];
+        text_c(y,music_platform(id),C_WHITE,1);
+        text_c(y+12,music_name(sel),C_YELLOW,2);
+        text_c(y+32,cue,C_GREY,1);
+        text_c(y+43,music_auto_enabled()?"AUTO - SOURCE EVENTS":music_active()?"PLAYING - LOOP":"STOPPED",C_CYAN,1);
+        text_c(y+54,"R AUTO/MANUAL  L MENU SOURCE",C_GREY,1);
+        text_c(y+66,"LEFT / RIGHT  CUE",C_WHITE,1);
+        text_c(y+78,"A PLAY / STOP   SELECT STOP",C_WHITE,1);
+        text_c(y+90,music_platform(music_menu_cue()),C_CYAN,1);
+        frame_end();
+    }
+}
+#endif

@@ -17,7 +17,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
       - name: Source regression checks
-        run: make test
+        run: |
+          python3 -m pip install -r requirements-codex.txt
+          make test
       - name: Build standard GBA game
         run: make -j2
       - name: Verify generated custom course data
@@ -33,7 +35,7 @@ jobs:
       - name: Package source and ARM runtime for private local rebuilds
         run: |
           mkdir -p build/repro
-          tar -czf build/repro/source.tar.gz Makefile gba.ld src tools tests README.md docs
+          git archive --format=tar.gz -o build/repro/source.tar.gz HEAD -- Makefile gba.ld src tools tests README.md docs AGENTS.md CODEX_START.md dev.sh release_lock.json requirements-codex.txt THIRD_PARTY_NOTICES.md LICENSES
           cp "$(arm-none-eabi-gcc -mcpu=arm7tdmi -mthumb -print-libgcc-file-name)" build/repro/libgcc.a
       - name: Upload source and ARM runtime (no donor assets)
         uses: actions/upload-artifact@v4

@@ -6,15 +6,23 @@
 
 #include "car.h"
 
+#ifdef WITH_RD_SOURCE
+extern s32 rd_loop_aid;                 // selectable native stunt-course power assistance
+#endif
 extern s32 car_softbody;               // options: 1 = soft-body physics, 0 = arcade
 
 void sb_reset(Car *c);                 // build a fresh frame at the car's pose
 void sb_invalidate(void);              // a new car: rebuild (and repair) on the next step
+void sb_handoff_velocity(Car *c);     // export final solved momentum before changing solver
 void sb_park(void);                    // the arcade model has the car: re-place it on return
 s32  sb_valid(const Car *c);           // a frame is built for this car
 // Add horizontal velocity (Q8) to the owning car and its attached frame.
 // Other cars and detached parts are left alone.
 void sb_add_velocity(Car *c, s32 vx, s32 vz);
+#ifdef WITH_VRD_SH2_SCENE
+// Resolve a shared road-boundary displacement without tearing the frame.
+void sb_road_correct(Car *c,s32 x,s32 y,s32 z,s32 vx,s32 vy,s32 vz);
+#endif
 void sb_step(Car *c, u16 keys);        // one physics step; writes the car's pose
 void sb_draw(const Car *c, const Mesh *body);   // the deformed body and its wheels
 

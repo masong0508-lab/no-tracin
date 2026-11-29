@@ -16,6 +16,8 @@ enum {
 void sound_init(void);
 void sound_step(const Car *c);    // once per physics step
 void sound_play(s32 sfx);
+void sound_menu_tick(void);
+void sound_replay_step(const Car *c,s32 paused);
 void sound_silence(void);
 void sound_mode(s32 mode);         // 0 all on, 1 no engine, 2 off         // engine and squeal off (title screen)
 

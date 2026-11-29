@@ -7,6 +7,7 @@
 
 s32 car_g = 35, car_grip = 38, car_power = 28000, car_crashes = 1;
 s32 cheat_fly, cheat_hop, cheat_glitch;
+s32 car_physics_profile;
 const TrackDef *g_track;
 const TrackDef g_tracks[TRACK_COUNT] = {0};
 s32 world_height(s32 x, s32 z) { (void)x; (void)z; return 0; }

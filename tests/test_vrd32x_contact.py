@@ -43,22 +43,31 @@ class ExactContactTests(unittest.TestCase):
         bridge.grid = [0] + [15]*4095
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
-            (work/'host.h').write_text((ROOT/'src/gba.h').read_text().replace('target("arm"), ', ''))
+            host_header = (ROOT/'src/gba.h').read_text()
+            (work/'host.h').write_text(host_header.replace('target("arm"), ', '').replace('section(".iwram"), ', ''))
             (work/'vrd32x_study_data.h').write_text(contact_header(source, 'test', 0) +
                 contact_header(bridge, 'vrd_contact_bridge', 0) + """
 #define VRD_EXACT_CONTACTS 1
 #define VRD_HAS_NATIVE_OVERPASS 1
+#define VRD_HEIGHT_SCALE 32
 static const u16 vrd_native_bridge_bounds[4] = {0,255,0,255};
 static const VrdContactMap *const vrd_contact_maps[5] = {&test,&test,&test,&test,&test};
-static const u16 empty[4096] = {0};
-#define vrd_native_overpass_lookup empty
-#define vrd_native_overpass_heights empty
-static const u16 *const vrd_study_lookups[5] = {empty,empty,empty,empty,empty};
-static const u16 *const vrd_study_heights[5] = {empty,empty,empty,empty,empty};
+static const u16 sampled_tile[4096] = {1};
+static const u16 lower_samples[64] = {[0 ... 63] = 72*32};
+static const u16 upper_samples[64] = {[0 ... 63] = 151*32};
+#define vrd_native_overpass_lookup sampled_tile
+#define vrd_native_overpass_heights upper_samples
+static const u16 *const vrd_study_lookups[5] = {sampled_tile,sampled_tile,sampled_tile,sampled_tile,sampled_tile};
+static const u16 *const vrd_study_heights[5] = {lower_samples,lower_samples,lower_samples,lower_samples,lower_samples};
 static const u16 vrd_study_preview_bounds[5][4] = {{0}};
 static const u8 *const vrd_study_preview_bits[5] = {0};
 """)
+            (work/'vrd32x_study_tracks.h').write_text("""
+static const TrackPt upper_route[] = {{.x=120,.z=80,.y=325,.len=1}};
+#define VRD32X_STUDY_TRACK_DEFS [TRACK_VRD_FIRST+3] = {.pts=upper_route,.count=1,.lap=1}
+""")
             (work/'api.c').write_text("""
+#include "track.h"
 #include "world.h"
 #include "vrd32x_study.h"
 __attribute__((visibility("default"))) int height(int x,int z){return vrd32x_study_height(0,x,z);}
@@ -72,15 +81,44 @@ __attribute__((visibility("default"))) int bridge_contacts(void){
     vrd32x_study_set_height_reference(0);
     return !vrd32x_study_ground_plane(3,160,80,8,&h,&gx,&gz) && h==0 && gx==0 && gz==0;
 }
+__attribute__((visibility("default"))) int route_chooses_its_own_deck(void){
+    s32 x,z,y,heading;
+    s32 top=12*256+8*10000;
+    vrd32x_study_set_height_reference(0);
+    s32 lower=vrd32x_study_height(3,120,80);
+    g_track=g_tracks+TRACK_VRD_FIRST+3;
+    track_point(0,0,&x,&z,&y,&heading,0);
+    g_track=0;
+    return lower>0 && lower<top && x==120 && z==80 && y==top &&
+           vrd32x_study_height(3,120,80)==lower;
+}
+static int drawn_heights;
+s32 r_visible(s32 x,s32 z,s32 radius){return 1;}
+void r_ground(const Vec3 *v,s32 n,u8 color){
+    for(s32 i=0;i<n;i++){
+        if(v[i].y==72)drawn_heights|=1;
+        else if(v[i].y==151)drawn_heights|=2;
+        else if(v[i].y!=0)drawn_heights|=4;
+    }
+}
+__attribute__((visibility("default"))) int draw_layer_mask(void){
+    drawn_heights=0;
+    vrd32x_study_set_height_reference(72*256);
+    vrd32x_study_draw(3,128,128,0);
+    vrd32x_study_set_height_reference(0);
+    return drawn_heights;
+}
 """)
             lib = work/'contact.so'
             subprocess.run(cc+['-O2','-shared','-fPIC','-ffunction-sections','-fdata-sections',
                                '-fvisibility=hidden','-Wl,--gc-sections','-Wno-pointer-to-int-cast',
                                '-DWITH_VRD_32X_TRACKS','-include',str(work/'host.h'),
                                '-I'+str(ROOT/'src'),'-I'+str(work),str(work/'api.c'),
-                               str(ROOT/'src/vrd32x_study.c'),'-o',str(lib)],check=True)
+                               str(ROOT/'src/vrd32x_study.c'),str(ROOT/'src/track.c'),'-o',str(lib)],check=True)
             api = ctypes.CDLL(str(lib))
             self.assertEqual(api.bridge_contacts(), 1)
+            self.assertEqual(api.route_chooses_its_own_deck(), 1, 'Highland staging must use its own route height')
+            self.assertEqual(api.draw_layer_mask(), 3, 'Packed legacy samples must draw both decks at world height')
             for z in range(256):
                 for x in range(256):
                     hit = source.sample_local(0, 0, 2*x, 2*z)
