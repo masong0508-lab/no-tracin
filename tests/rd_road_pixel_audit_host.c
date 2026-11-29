@@ -1,18 +1,34 @@
 #include <stdio.h>
 #include <math.h>
 #include <assert.h>
+#include <string.h>
 #include "render_host.c"
 static Vec3 want[3];static int picked;
 void hspan(volatile u16*p,s32 n,u32 pair){while(n-->0)*p++=(u16)pair;}
 static void audit_face(const Vec3*v,s32 n,u8 color,u32 flags){int match=n==3;for(int j=0;match&&j<3;j++)match=v[j].x==want[j].x&&v[j].y==want[j].y&&v[j].z==want[j].z;int before=face_count;r_face(v,n,color,flags);if(match&&face_count>before)picked=1;}
 #ifdef WITH_RD_ROAD_PRECISION
+static Face want_face;
 static void audit_precise_face(const Vec3*v,u16 residual,u8 color){int match=1;for(int j=0;match&&j<3;j++)match=v[j].x==want[j].x&&v[j].y==want[j].y&&v[j].z==want[j].z;int before=face_count;r_rd_road_face(v,residual,color);if(match&&face_count>before)picked=1;}
+static void audit_precise_pair(const Vec3 *v,u16 residual,u8 first,u8 second){
+    const Vec3 next[]={v[0],v[2],v[3]};
+    int matches=!memcmp(v,want,sizeof(want))||!memcmp(next,want,sizeof(want));
+    int before=face_count;
+    r_rd_road_pair(v,residual,first,second);
+    for(int i=before;matches && i<face_count;i++){
+        const Face *f=&faces[i];
+        if(f->n==want_face.n && f->key==want_face.key &&
+           !memcmp(f->x,want_face.x,f->n*sizeof(*f->x)) &&
+           !memcmp(f->y,want_face.y,f->n*sizeof(*f->y)))picked=1;
+    }
+}
 #define r_rd_road_face audit_precise_face
+#define r_rd_road_pair audit_precise_pair
 #endif
 #define r_face audit_face
 #include "rd_surface.c"
 #undef r_face
 #undef r_rd_road_face
+#undef r_rd_road_pair
 static u16 pixels[19202];
 int main(void){r_init();rd_palette_active=1;int total=0,accepted=0,expected=0;
 for(int slot=0;slot<3;slot++) {rd_current_slot=slot;rd_scene_enabled=1;rd_practice=0;rd_traffic_slot=-1;const RdMap*m=rd_maps+slot;int got=0,exp=0,roadonly=0,fullroad=0,expectedpixels=0,centergrass=0;
@@ -28,6 +44,9 @@ for(int slot=0;slot<3;slot++) {rd_current_slot=slot;rd_scene_enabled=1;rd_practi
   r_face(want,3,115,RF_SURFACE|RF_TWO_SIDED);
 #endif
   if(face_count==before)continue;exp++;expected++;
+#ifdef WITH_RD_ROAD_PRECISION
+  want_face=faces[before];
+#endif
   // Actual source scenery and terrain pipeline, including covered road faces.
   r_flush();int cx=120,cy=80; int isolated=(pixels[1+cy*120+cx/2]>>((cx&1)*8))&255;
   int valid=isolated==115;

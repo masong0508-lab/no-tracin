@@ -205,7 +205,7 @@ isqrt:
     bx lr
     .size isqrt,.-isqrt
 
-@ Precise Remaster spans are a separate ROM path. No additional IWRAM
-@ allocation; the legacy full/half/fine paths remain unchanged.
-    .section .text.hspan_rows_pixel,"ax",%progbits
+@ Fetch the full-detail pixel loop from IWRAM. Its own subsection lets
+@ builds without Remaster discard the walker at link time.
+    .section .iwram.hspan_rows_pixel,"ax",%progbits
     span_rows hspan_rows_pixel, 2, 0, 1

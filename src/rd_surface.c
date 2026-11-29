@@ -1073,6 +1073,15 @@ static void rd_scene_draw(s32 slot,s32 x,s32 z,s32 floor_only,const RdSceneList 
 #ifndef WITH_RD_MODELS
 static u8 rd_model_color(u8 material){return COLOR(material==1?M_GRASS:M_ASPHALT,1);}
 #endif
+static inline u8 rd_road_color(const RdTri *t){
+    s32 light=abs32(t->n[1]);
+    return rd_model_color(light>12000?11:light>6000?10:20);
+}
+#if defined(WITH_RD_ROAD_PRECISION) && defined(WITH_PRESENTATION)
+static inline s32 rd_same_road_vertex(const s16 *a,const s16 *b){
+    return a[0]==b[0] && a[1]==b[1] && a[2]==b[2];
+}
+#endif
 void rd_draw(s32 slot,s32 x,s32 z){
     const RdMap *m=rd_maps+slot;const s32 reach=r_far+400;
     // Neutral distant landscape behind the recovered source scenery.
@@ -1148,12 +1157,30 @@ void rd_draw(s32 slot,s32 x,s32 z){
     for(s32 band=0;band<(pressure?8:1)&&r_faces_free()>=64;band++){
         for(s32 j=0;j<count&&r_faces_free()>=64;j++){
             u16 entry=candidates[j];if(pressure&&(entry>>10)!=band)continue;
-            const RdTri *t=m->t+(entry&1023);
-            Vec3 q[3];for(s32 k=0;k<3;k++)q[k]=(Vec3){t->p[3*k],t->p[3*k+1],t->p[3*k+2]};
-            s32 light=abs32(t->n[1]);u8 color=rd_model_color(light>12000?11:light>6000?10:20);
+            s32 index=entry&1023;
+            const RdTri *t=m->t+index;
+            Vec3 q[4];for(s32 k=0;k<3;k++)q[k]=(Vec3){t->p[3*k],t->p[3*k+1],t->p[3*k+2]};
+            u8 color=rd_road_color(t);
 #if defined(WITH_RD_ROAD_PRECISION) && defined(WITH_PRESENTATION)
-            if(r_graphics_style==3)r_rd_road_face(q,rd_road_precision[slot][entry&1023],color);
-            else
+            if(r_graphics_style==3){
+                u16 bits=rd_road_precision[slot][index];
+                // Match the native two-triangle strips only when both faces
+                // survive culling in the same budget pass. Keep both settings
+                // and the 64-slot check before the second submission.
+                if(!(entry&1) && j+1<count && candidates[j+1]==entry+1 && r_faces_free()>64){
+                    const RdTri *next=t+1;
+                    u16 next_bits=rd_road_precision[slot][index+1];
+                    if((bits&7)==(next_bits&7) && ((bits>>6)&7)==((next_bits>>3)&7) &&
+                       rd_same_road_vertex(t->p,next->p) && rd_same_road_vertex(t->p+6,next->p+3)){
+                        q[3]=(Vec3){next->p[6],next->p[7],next->p[8]};
+                        r_rd_road_pair(q,bits|((next_bits>>6)<<9),color,rd_road_color(next));
+                        j++;
+                        continue;
+                    }
+                }
+                r_rd_road_face(q,bits,color);
+                continue;
+            }
 #endif
             r_face(q,3,color,RF_TWO_SIDED|RF_SURFACE);
         }

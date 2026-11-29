@@ -1388,7 +1388,7 @@ static inline s32 limit_tyre_force(s32 *jt, s32 *jl, s32 lim)
 }
 
 // Tyre forces: drive, brakes and cornering grip, limited by each wheel's
-// load (a friction circle). Two passes so the four tyres settle together.
+// load (a friction circle). Impulses update the velocity of later contacts.
 static void tyres(Car *c, u16 keys, s32 vlong, const s32 *mv)
 {
     s32 gas = keys & KEY_A, brk = keys & KEY_B, hand = keys & KEY_L;
@@ -1440,7 +1440,11 @@ static void tyres(Car *c, u16 keys, s32 vlong, const s32 *mv)
 #endif
     c->skid = 0;
     c->spin = 0;
-    for (s32 w = 0; w < 4; w++) {
+    // The first tyre on each axle sees uncorrected slip, the second sees
+    // its partner's impulse. Share that first solve equally between sides.
+    const s32 first_side = step_n & 1;
+    for (s32 contact = 0; contact < 4; contact++) {
+        s32 w = contact ^ first_side;
         if (!hub_on[w] || !hub_load[w]) continue;
         Node *h = &nd[HUB0 + w];
         // The wheel's heading and its contact patch.

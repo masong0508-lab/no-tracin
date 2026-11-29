@@ -152,6 +152,8 @@ void r_xform_dir(s32 dx, s32 dy, s32 dz, Vec3 *out);   // world direction (Q14) 
 void r_face(const Vec3 *v, s32 n, u8 color, u32 flags);
 #ifdef WITH_RD_ROAD_PRECISION
 void r_rd_road_face(const Vec3 *v,u16 residual,u8 color);
+// The two ordered triangles are (0,1,2) and (0,2,3), with three residual bits per vertex.
+void r_rd_road_pair(const Vec3 *v,u16 residual,u8 first_color,u8 second_color);
 #endif
 // Axis-aligned box with shading per side (top brightest).
 void r_box(s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1, s32 material);

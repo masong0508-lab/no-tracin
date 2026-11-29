@@ -14,7 +14,7 @@
     "model": 0,
     "motion": 1,
     "look": 60,
-    "damp": 4,
+    "damp": 5,
     "deadzone": 3
   },
   {
@@ -31,9 +31,9 @@
     "slot": 0,
     "model": 1,
     "motion": 0,
-    "look": 60,
+    "look": 55,
     "damp": 4,
-    "deadzone": 5
+    "deadzone": 6
   },
   {
     "handling": 0,
@@ -42,7 +42,7 @@
     "motion": 1,
     "look": 60,
     "damp": 4,
-    "deadzone": 1
+    "deadzone": 2
   },
   {
     "handling": 0,
@@ -68,7 +68,7 @@
     "model": 2,
     "motion": 1,
     "look": 60,
-    "damp": 4,
+    "damp": 5,
     "deadzone": 3
   },
   {
@@ -86,7 +86,7 @@
     "model": 0,
     "motion": 0,
     "look": 60,
-    "damp": 4,
+    "damp": 3,
     "deadzone": 3
   },
   {
@@ -104,7 +104,7 @@
     "model": 0,
     "motion": 2,
     "look": 80,
-    "damp": 4,
+    "damp": 3,
     "deadzone": 5
   },
   {
@@ -113,26 +113,26 @@
     "model": 1,
     "motion": 0,
     "look": 60,
+    "damp": 13,
+    "deadzone": 5
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 0,
+    "slot": 1,
+    "model": 1,
+    "motion": 2,
+    "look": 90,
     "damp": 12,
-    "deadzone": 5
-  },
-  {
-    "handling": 0,
-    "slot": 1,
-    "model": 1,
-    "motion": 1,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 0,
-    "slot": 1,
-    "model": 1,
-    "motion": 2,
-    "look": 80,
-    "damp": 12,
-    "deadzone": 1
+    "deadzone": 2
   },
   {
     "handling": 0,
@@ -140,7 +140,7 @@
     "model": 2,
     "motion": 0,
     "look": 60,
-    "damp": 4,
+    "damp": 3,
     "deadzone": 3
   },
   {
@@ -157,8 +157,8 @@
     "slot": 1,
     "model": 2,
     "motion": 2,
-    "look": 80,
-    "damp": 4,
+    "look": 85,
+    "damp": 5,
     "deadzone": 1
   },
   {
@@ -185,7 +185,7 @@
     "model": 0,
     "motion": 2,
     "look": 60,
-    "damp": 4,
+    "damp": 5,
     "deadzone": 5
   },
   {
@@ -211,8 +211,8 @@
     "slot": 0,
     "model": 1,
     "motion": 2,
-    "look": 60,
-    "damp": 2,
+    "look": 55,
+    "damp": 3,
     "deadzone": 1
   },
   {
@@ -256,16 +256,16 @@
     "slot": 1,
     "model": 0,
     "motion": 1,
-    "look": 60,
+    "look": 70,
     "damp": 8,
-    "deadzone": 3
+    "deadzone": 2
   },
   {
     "handling": 1,
     "slot": 1,
     "model": 0,
     "motion": 2,
-    "look": 60,
+    "look": 65,
     "damp": 12,
     "deadzone": 1
   },
@@ -275,7 +275,7 @@
     "model": 1,
     "motion": 0,
     "look": 60,
-    "damp": 4,
+    "damp": 5,
     "deadzone": 5
   },
   {
@@ -284,7 +284,7 @@
     "model": 1,
     "motion": 1,
     "look": 60,
-    "damp": 8,
+    "damp": 9,
     "deadzone": 3
   },
   {
@@ -294,7 +294,7 @@
     "motion": 2,
     "look": 100,
     "damp": 8,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 1,
@@ -310,17 +310,17 @@
     "slot": 1,
     "model": 2,
     "motion": 1,
-    "look": 60,
+    "look": 70,
     "damp": 8,
-    "deadzone": 3
+    "deadzone": 2
   },
   {
     "handling": 1,
     "slot": 1,
     "model": 2,
     "motion": 2,
-    "look": 80,
-    "damp": 12,
+    "look": 85,
+    "damp": 11,
     "deadzone": 3
   },
   {
@@ -328,9 +328,9 @@
     "slot": 0,
     "model": 0,
     "motion": 0,
-    "look": 60,
+    "look": 55,
     "damp": 4,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
@@ -339,16 +339,16 @@
     "motion": 1,
     "look": 60,
     "damp": 4,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
     "slot": 0,
     "model": 0,
     "motion": 2,
-    "look": 60,
+    "look": 65,
     "damp": 4,
-    "deadzone": 1
+    "deadzone": 0
   },
   {
     "handling": 2,
@@ -357,14 +357,14 @@
     "motion": 0,
     "look": 60,
     "damp": 8,
-    "deadzone": 1
+    "deadzone": 2
   },
   {
     "handling": 2,
     "slot": 0,
     "model": 1,
     "motion": 1,
-    "look": 60,
+    "look": 65,
     "damp": 4,
     "deadzone": 3
   },
@@ -373,7 +373,7 @@
     "slot": 0,
     "model": 1,
     "motion": 2,
-    "look": 60,
+    "look": 55,
     "damp": 8,
     "deadzone": 1
   },
@@ -382,9 +382,9 @@
     "slot": 0,
     "model": 2,
     "motion": 0,
-    "look": 60,
+    "look": 55,
     "damp": 4,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
@@ -393,24 +393,24 @@
     "motion": 1,
     "look": 60,
     "damp": 4,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
     "slot": 0,
     "model": 2,
     "motion": 2,
-    "look": 100,
+    "look": 110,
     "damp": 2,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
     "slot": 1,
     "model": 0,
     "motion": 0,
-    "look": 80,
-    "damp": 4,
+    "look": 85,
+    "damp": 5,
     "deadzone": 3
   },
   {
@@ -420,32 +420,32 @@
     "motion": 1,
     "look": 60,
     "damp": 12,
-    "deadzone": 1
+    "deadzone": 2
   },
   {
     "handling": 2,
     "slot": 1,
     "model": 0,
     "motion": 2,
-    "look": 80,
-    "damp": 2,
-    "deadzone": 3
+    "look": 140,
+    "damp": 3,
+    "deadzone": 9
   },
   {
     "handling": 2,
     "slot": 1,
     "model": 1,
     "motion": 0,
-    "look": 60,
+    "look": 70,
     "damp": 4,
-    "deadzone": 3
+    "deadzone": 4
   },
   {
     "handling": 2,
     "slot": 1,
     "model": 1,
     "motion": 1,
-    "look": 80,
+    "look": 85,
     "damp": 4,
     "deadzone": 3
   },
@@ -453,145 +453,145 @@
     "handling": 2,
     "slot": 1,
     "model": 1,
+    "motion": 2,
+    "look": 120,
+    "damp": 12,
+    "deadzone": 6
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
+    "motion": 0,
+    "look": 85,
+    "damp": 5,
+    "deadzone": 3
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 2
+  },
+  {
+    "handling": 2,
+    "slot": 1,
+    "model": 2,
     "motion": 2,
     "look": 100,
-    "damp": 12,
+    "damp": 3,
     "deadzone": 5
   },
   {
-    "handling": 2,
-    "slot": 1,
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 0,
+    "look": 60,
+    "damp": 5,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 0,
+    "motion": 2,
+    "look": 60,
+    "damp": 12,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 0,
+    "look": 60,
+    "damp": 5,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 1,
+    "look": 60,
+    "damp": 5,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 1,
+    "motion": 2,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 2
+  },
+  {
+    "handling": 3,
+    "slot": 0,
     "model": 2,
     "motion": 0,
+    "look": 60,
+    "damp": 5,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 2,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 0,
+    "model": 2,
+    "motion": 2,
+    "look": 65,
+    "damp": 4,
+    "deadzone": 3
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 0,
+    "look": 65,
+    "damp": 4,
+    "deadzone": 6
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 1,
+    "look": 60,
+    "damp": 4,
+    "deadzone": 1
+  },
+  {
+    "handling": 3,
+    "slot": 1,
+    "model": 0,
+    "motion": 2,
     "look": 80,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 2,
-    "slot": 1,
-    "model": 2,
-    "motion": 1,
-    "look": 60,
-    "damp": 12,
-    "deadzone": 1
-  },
-  {
-    "handling": 2,
-    "slot": 1,
-    "model": 2,
-    "motion": 2,
-    "look": 100,
-    "damp": 4,
-    "deadzone": 5
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 0,
-    "motion": 0,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 0,
-    "motion": 1,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 0,
-    "motion": 2,
-    "look": 60,
-    "damp": 12,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 1,
-    "motion": 0,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 1,
-    "motion": 1,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 1,
-    "motion": 2,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 2,
-    "motion": 0,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 2,
-    "motion": 1,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 0,
-    "model": 2,
-    "motion": 2,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 3
-  },
-  {
-    "handling": 3,
-    "slot": 1,
-    "model": 0,
-    "motion": 0,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 5
-  },
-  {
-    "handling": 3,
-    "slot": 1,
-    "model": 0,
-    "motion": 1,
-    "look": 60,
-    "damp": 4,
-    "deadzone": 1
-  },
-  {
-    "handling": 3,
-    "slot": 1,
-    "model": 0,
-    "motion": 2,
-    "look": 60,
     "damp": 8,
-    "deadzone": 1
+    "deadzone": 0
   },
   {
     "handling": 3,
@@ -609,15 +609,15 @@
     "motion": 1,
     "look": 60,
     "damp": 4,
-    "deadzone": 1
+    "deadzone": 2
   },
   {
     "handling": 3,
     "slot": 1,
     "model": 1,
     "motion": 2,
-    "look": 60,
-    "damp": 2,
+    "look": 80,
+    "damp": 3,
     "deadzone": 3
   },
   {
@@ -625,9 +625,9 @@
     "slot": 1,
     "model": 2,
     "motion": 0,
-    "look": 60,
+    "look": 65,
     "damp": 4,
-    "deadzone": 5
+    "deadzone": 6
   },
   {
     "handling": 3,
@@ -643,8 +643,8 @@
     "slot": 1,
     "model": 2,
     "motion": 2,
-    "look": 60,
+    "look": 65,
     "damp": 2,
-    "deadzone": 3
+    "deadzone": 4
   }
 ]

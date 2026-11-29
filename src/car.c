@@ -339,7 +339,11 @@ static s32 classic_ground_dynamics(Car *c, u16 keys, s32 *vlong, s32 *vlat,
     if (slip_yaw > 120) slip_yaw = 120;
     if (slip_yaw < -120) slip_yaw = -120;
     wanted += slip_yaw;
-    c->yaw_v += (wanted - c->yaw_v) / (hard ? 6 : 3);
+    s32 delta = wanted - c->yaw_v;
+    s32 change = delta / (hard ? 6 : 3);
+    // Keep converging when the remaining rate is below a damping increment.
+    if (!change && delta) change = delta < 0 ? -1 : 1;
+    c->yaw_v += change;
     c->heading += c->yaw_v;
     return c->yaw_v;
 }
@@ -419,15 +423,15 @@ static void ground_step(Car *c, u16 keys)
     s32 target = (keys & KEY_LEFT) ? -lock : (keys & KEY_RIGHT) ? lock : 0, rate = tn.steer_rate;
     if (c->steer < target)      c->steer = c->steer + rate > target ? target : c->steer + rate;
     else if (c->steer > target) c->steer = c->steer - rate < target ? target : c->steer - rate;
-    yaw = (vlong * c->steer) >> 8;
-    if (c->skid && !hand) yaw = (yaw * 3) >> 2;     // front tyres sliding: understeer
-    if (hand && sp > 768)  yaw = (yaw * 3) >> 1;     // handbrake: the tail steps out
+    yaw = (vlong * c->steer) / 256;
+    if (c->skid && !hand) yaw = (yaw * 3) / 4;     // front tyres sliding: understeer
+    if (hand && sp > 768)  yaw = (yaw * 3) / 2;     // handbrake: the tail steps out
     // Weight transfer: braking loads the nose so it bites and the tail goes
     // light; power squats the rear and pushes the nose wide.
-    if (engine < 0 && vlong > 512)       yaw = (yaw * 5) >> 2;
-    else if (engine > 8 && vlong > 256)  yaw = (yaw * 7) >> 3;
+    if (engine < 0 && vlong > 512)       yaw = (yaw * 5) / 4;
+    else if (engine > 8 && vlong > 256)  yaw = (yaw * 7) / 8;
     // The body has inertia, so it takes a moment to turn in and to settle.
-    c->yaw_v += (yaw - c->yaw_v) >> 1;
+    c->yaw_v = yaw + (c->yaw_v - yaw) / 2;
     yaw = c->yaw_v;
     s32 align = vlat / 4;                            // a sliding car swings toward its path
     yaw += align > 200 ? 200 : align < -200 ? -200 : align;

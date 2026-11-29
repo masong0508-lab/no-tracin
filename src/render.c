@@ -618,16 +618,29 @@ static __attribute__((noinline)) void draw_banked_backdrop(void){
     }
 #endif
     s32 ax=-(cp_cos*bank_sin>>14),ay=cp_cos*bank_cos>>14;
+#ifdef WITH_PRESENTATION
+    const s32 exact=r_graphics_style==3 && !half_lines;
+#else
+    const s32 exact=0;
+#endif
+    s32 step=exact?ax:2*ax;
+    s32 across=(exact?SCREEN_W-1:SCREEN_W-2)*ax;
     u32 sp=raster_pair(sky),gp=raster_pair(ground);
     for(s32 y=0;y<SCREEN_H;y+=half_lines?2:1){
-        s32 a=-120*ax+(80-y)*ay-FOCAL*cp_sin,b=a+238*ax;
+        s32 a=-120*ax+(80-y)*ay-FOCAL*cp_sin,b=a+across;
         volatile u16 *row=target+(half_lines?y>>1:y)*120;
         if(a>=0 && b>=0){hspan(row,120,sp);continue;}
         if(a<0 && b<0){hspan(row,120,gp);continue;}
-        s32 n=ax>0?(-a+2*ax-1)/(2*ax):a/(-2*ax)+1;
-        if(n<0)n=0;if(n>120)n=120;
-        if(n)hspan(row,n,a>=0?sp:gp);
-        if(n<120)hspan(row+n,120-n,a>=0?gp:sp);
+        // The endpoints straddle the horizon. Count samples of the first
+        // material, keeping a ray exactly on the horizon in the sky.
+        s32 count=step>0?(-a+step-1)/step:a/(-step)+1;
+        u32 first=a>=0?sp:gp,second=a>=0?gp:sp;
+        s32 pairs=exact?count/2:count;
+        if(pairs)hspan(row,pairs,first);
+        if(exact && (count&1)){
+            row[pairs++]=(first&255)|(second&0xff00);
+        }
+        if(pairs<120)hspan(row+pairs,120-pairs,second);
     }
 }
 static void draw_backdrop(s32 yaw)
@@ -800,8 +813,8 @@ static __attribute__((noinline)) void fine_spans(volatile u16 *row,const s16 *l,
 #ifdef WITH_PRESENTATION
 // Remaster uses true pixel boundaries. Mode 4 VRAM only accepts halfword
 // stores: preserve the neighbouring byte at either odd/even edge and use
-// the existing fast word fills for the interior. Keep this new path in ROM
-// so the original fast rasterizer and exception stack retain their IWRAM.
+// the existing fast word fills for the interior. Polygon setup stays in ROM;
+// the ARM scanline loop runs in IWRAM.
 #ifndef __arm__
 static void hspan_rows_pixel(volatile u16 *row,const s16 *left,s32 x,s32 slope,s32 rows,u32 pair,s32 rotate){
     for(s32 i=0;i<rows;i++,row+=SCREEN_W/2,x+=slope){
@@ -1161,11 +1174,10 @@ IWRAM_CODE void r_face(const Vec3 *v, s32 n, u8 color, u32 flags)
 #ifdef WITH_RD_ROAD_PRECISION
 // Match the original source scenery's Q4 camera transform and rounding.
 // The masks encode the lost half-world-unit components, not new topology.
-void r_rd_road_face(const Vec3 *v,u16 residual,u8 color){
-    Vec3 cv[3];
+static void rd_road_prepare(const Vec3 *v,u16 residual,Vec3 *cv,s32 count){
     const s32 cx=cam_x*16,cy=cam_y*16,cz=cam_z*16;
     const s32 cc=cy_cos,cs=cy_sin,pc=cp_cos,ps=cp_sin;
-    for(s32 i=0;i<3;i++,residual>>=3){
+    for(s32 i=0;i<count;i++,residual>>=3){
         s32 dx=v[i].x*16-(residual&1)*8-cx;
         s32 dy=v[i].y*16-((residual>>1)&1)*8-cy;
         s32 dz=v[i].z*16-((residual>>2)&1)*8-cz;
@@ -1176,7 +1188,18 @@ void r_rd_road_face(const Vec3 *v,u16 residual,u8 color){
         if(r_camera_roll)bank_view(&q);
         cv[i]=q;
     }
+}
+void r_rd_road_face(const Vec3 *v,u16 residual,u8 color){
+    Vec3 cv[3];
+    rd_road_prepare(v,residual,cv,3);
     queue_cam_face(cv,3,color,RF_TWO_SIDED|RF_SURFACE,-1);
+}
+void r_rd_road_pair(const Vec3 *v,u16 residual,u8 first_color,u8 second_color){
+    Vec3 cv[4];
+    rd_road_prepare(v,residual,cv,4);
+    queue_cam_face(cv,3,first_color,RF_TWO_SIDED|RF_SURFACE,-1);
+    cv[1]=cv[2];cv[2]=cv[3];
+    queue_cam_face(cv,3,second_color,RF_TWO_SIDED|RF_SURFACE,-1);
 }
 #endif
 

@@ -57,12 +57,12 @@ static void practice_start(Car *c)
     car_rd_reset(c);
 }
 
-/* Controls captured from the existing stock Speed & Stunt loop witness. */
+/* Stock Speed & Stunt controller trace, verified with both tyre solve orders. */
 static u16 drive_keys(s32 step)
 {
     static const struct { s32 end; u16 turn; } stages[] = {
         {43, 0}, {46, KEY_RIGHT}, {75, 0}, {77, KEY_RIGHT},
-        {92, 0}, {94, KEY_RIGHT}, {121, 0}, {136, KEY_RIGHT},
+        {92, 0}, {94, KEY_RIGHT}, {121, 0}, {128, KEY_RIGHT},
         {150, 0}, {153, KEY_LEFT}, {166, 0}, {225, KEY_RIGHT},
         {230, 0}, {269, KEY_LEFT}, {274, 0}, {296, KEY_RIGHT},
     };

@@ -278,51 +278,75 @@ static s32 air_group_visible(const AirGroup *g,const AirCacheGroup *c){
     if((ab(v.x)-r)*5>zmax*4 || (ab(v.y)-yr)*15>zmax*8)return 0;
     return 1;
 }
-void air_preview_draw(void){
-    const AirDrive *a=&g_air_preview;if((u32)a->bank>=AIRBORNE_BANK_COUNT)return;const AirScene *s=&air_scenes[a->bank];const AirCacheBank *b=&air_cache_banks[a->bank];
-    // Near-to-far conservative group selection. Bound the candidate list
-    // and reserve room for car and wing meshes. No per-frame heap or grid.
-    u16 ids[AIR_CANDIDATES],dist[AIR_CANDIDATES];s32 count=0;
-    for(s32 i=0;i<s->count;i++){
-        const AirGroup *g=&s->g[i];if(!air_group_visible(g,&b->g[i]))continue;
-        s32 d=max(0,ab(g->x-(a->x>>8))+ab(g->z-(a->z>>8))-g->radius);
-        if(count==AIR_CANDIDATES && d>=dist[count-1])continue;
-        s32 j=count<AIR_CANDIDATES?count++:count-1;
-        while(j && d<dist[j-1]){ids[j]=ids[j-1];dist[j]=dist[j-1];j--;}
-        ids[j]=i;dist[j]=d;
-    }
+static s32 air_draw_scene(void){
+    const AirDrive *a=&g_air_preview;if((u32)a->bank>=AIRBORNE_BANK_COUNT)return r_faces_free();const AirScene *s=&air_scenes[a->bank];const AirCacheBank *b=&air_cache_banks[a->bank];
+    // Sort by distance and then source order. A batch uses the same storage
+    // as the original distance and ID arrays. Continue past it only when
+    // more candidates exist and the face queue can still accept terrain.
+    u32 candidates[AIR_CANDIDATES],first=0;
+    s32 x=a->x>>8,z=a->z>>8;
     draw_car(a);
 #ifdef WITH_PRESENTATION
     s32 edge_budget=32,edge_attempts=64;
 #endif
-    for(s32 j=0;j<count && r_faces_free()>4;j++){
-        const AirGroup *g=&s->g[ids[j]];const AirCacheGroup *cg=&b->g[ids[j]];
-        Vec3 *cache=r_source_cache;const Vec3 *v=b->v+cg->first;
-        // Each exact Q4 position is transformed at most once in its group.
-        if(cg->count>R_SOURCE_MAX_VERTICES)continue;
-        r_source_q4_prepare(v,cache,cg->count);
-        for(s32 k=0;k<g->count && r_faces_free()>4;k++){
-            s32 id=g->first+k;const AirPoly *p=&s->p[id];const AirCacheFace *f=&b->f[id];
-            u16 ids[4]={f->id[0],f->id[1],f->id[2],f->id[3]};
-            u8 color=p->color;
-#ifdef WITH_PRESENTATION
-            if(r_graphics_style>=2)color=air_terrain_shades[a->bank][id];
-#endif
-            u8 *queued=r_source_indexed_face(ids,p->n,color,R_SOURCE_AIR_SURFACE|4);
-            (void)queued;
-#ifdef WITH_PRESENTATION
-            // Don't spend the visible-edge budget on rejected faces or
-            // fully clipped lines. Bound the number of attempts as well.
-            if(queued && r_graphics_style>=2 && edge_budget>0 && edge_attempts>0 && dist[j]<420 && r_faces_free()>80){
-                u8 mask=air_edge_masks[a->bank][id];
-                for(s32 i=0;i<p->n && edge_budget>0 && edge_attempts>0;i++)if(mask&(1<<i)){
-                    edge_attempts--;
-                    edge_budget-=r_source_line_cam(&cache[f->id[i]],&cache[f->id[(i+1)%p->n]],COLOR(M_LINE,2));
-                }
+    s32 headroom=r_faces_free(),primary_headroom=headroom;
+    while(headroom>4){
+        s32 count=0,more=0;
+        for(s32 i=0;i<s->count;i++){
+            const AirGroup *g=&s->g[i];if(!air_group_visible(g,&b->g[i]))continue;
+            u32 d=max(0,ab(g->x-x)+ab(g->z-z)-g->radius);
+            u32 key=(d<<16)|(u32)i;
+            if(key<first)continue;
+            if(count==AIR_CANDIDATES){
+                more=1;
+                if(key>=candidates[count-1])continue;
             }
-#endif
+            s32 j=count<AIR_CANDIDATES?count++:count-1;
+            while(j && key<candidates[j-1]){candidates[j]=candidates[j-1];j--;}
+            candidates[j]=key;
         }
+        for(s32 j=0;j<count && r_faces_free()>4;j++){
+            u32 group=candidates[j]&65535;
+            const AirGroup *g=&s->g[group];const AirCacheGroup *cg=&b->g[group];
+            Vec3 *cache=r_source_cache;const Vec3 *v=b->v+cg->first;
+            // Each exact Q4 position is transformed at most once in its group.
+            if(cg->count>R_SOURCE_MAX_VERTICES)continue;
+            r_source_q4_prepare(v,cache,cg->count);
+            for(s32 k=0;k<g->count && r_faces_free()>4;k++){
+                s32 id=g->first+k;const AirPoly *p=&s->p[id];const AirCacheFace *f=&b->f[id];
+                u16 ids[4]={f->id[0],f->id[1],f->id[2],f->id[3]};
+                u8 color=p->color;
+#ifdef WITH_PRESENTATION
+                if(r_graphics_style>=2)color=air_terrain_shades[a->bank][id];
+#endif
+                u8 *queued=r_source_indexed_face(ids,p->n,color,R_SOURCE_AIR_SURFACE|4);
+                (void)queued;
+#ifdef WITH_PRESENTATION
+                // Spend the shared edge budget only on queued, near faces.
+                if(queued && r_graphics_style>=2 && edge_budget>0 && edge_attempts>0 && (candidates[j]>>16)<420 && r_faces_free()>80){
+                    u8 mask=air_edge_masks[a->bank][id];
+                    for(s32 i=0;i<p->n && edge_budget>0 && edge_attempts>0;i++)if(mask&(1<<i)){
+                        edge_attempts--;
+                        edge_budget-=r_source_line_cam(&cache[f->id[i]],&cache[f->id[(i+1)%p->n]],COLOR(M_LINE,2));
+                    }
+                }
+#endif
+            }
+        }
+        headroom=r_faces_free();
+        // Keep the range's queue feedback tied to the original near set.
+        if(!first)primary_headroom=headroom;
+        if(!more)break;
+        first=candidates[count-1]+1;
     }
+    return primary_headroom;
+}
+void air_preview_draw(void){
+    air_draw_scene();
+}
+static void air_update_range(s32 headroom,u32 work){
+    if(headroom<32 || work>520000u)r_far=max(r_far_min,r_far-48);
+    else if(headroom>140 && work<460000u)r_far=min(r_far_max,r_far+16);
 }
 static void digits(char *s,s32 n){n=clamp(n,0,999);s[0]='0'+(n/100)%10;s[1]='0'+(n/10)%10;s[2]='0'+n%10;s[3]=0;}
 #ifdef WITH_PRESENTATION
@@ -454,11 +478,11 @@ void airborne_run(s32 bank){
         )};
         s32 floor=support(bank,cam.x*AIR_Q,cam.z*AIR_Q,(cam.y-90)*AIR_Q,min((cam.y+10)*AIR_Q,a->y+8*AIR_Q),a->y,0);
         if(floor!=AIR_NO_HIT && cam.y<(floor>>8)+14){cam.y=(floor>>8)+14;cam.pitch=iatan2(cam.y-(a->y>>8)-6,range);}
-        r_begin(back_page(),&cam);air_preview_draw();r_flush();
-        // Measure actual work, not deliberate presentation waits or speed settings.
-        u32 work=timer()-now;
-        if(r_faces_free()<32 || work>520000u)r_far=max(r_far_min,r_far-48);
-        else if(r_faces_free()>140 && work<460000u)r_far=min(r_far_max,r_far+16);
+        r_begin(back_page(),&cam);
+        s32 primary_headroom=air_draw_scene();
+        r_flush();
+        // Include the full draw in the work measurement before presentation waits.
+        air_update_range(primary_headroom,timer()-now);
         hud_begin();gameplay_fps_draw(4,127);char val[4],name[]="AIRBORNE BANK 1";name[14]='1'+bank;
         hud_text(4,4,name,0,PAL_CYAN);hud_text_right(236,4,a->ground?"DRIVE":"AIR",0,a->ground?PAL_WHITE:PAL_YELLOW);
         digits(val,ab(a->speed)/16);hud_text(4,15,a->speed<0?"REV":"SPEED",0,PAL_WHITE);hud_text(40,15,val,0,PAL_YELLOW);
