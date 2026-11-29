@@ -70,12 +70,18 @@ The 32-byte diagnostic relocation passed 68 paired raster comparisons but produc
 
 **Files:** Release report, `AGENTS.md`, `CODEX_START.md`, public standard `notracin.gba`; dated private ROMs, evidence and recovery packaging.
 
-- [ ] Review the combined changes and save a recoverable source/evidence checkpoint before long final validation.
-- [ ] Run `bash dev.sh test`, a public-only suite and standard build; build Integrated and Classic sequentially in fresh directories. Keep all original and prior-release hashes unchanged.
-- [ ] Run checked ARM maps and all six Airborne cases, actual mGBA native loop/roof and physics witnesses, both complete audio/replay suites and precise ELF/ROM payload checks. Preserve test-controller physical acceptance limits.
-- [ ] Run the unchanged 14-course controller benchmark against the exact Performance release, preserving normal speed, Remaster, Fine Dots and Full range. Separate isolated rendering evidence from physics-dependent full-game timings.
+- [x] Review the combined changes and save a recoverable source/evidence checkpoint before long final validation.
+- [x] Run `bash dev.sh test`, a public-only suite and standard build; build Integrated and Classic sequentially in fresh directories. Keep all original and prior-release hashes unchanged.
+- [x] Run checked ARM maps and all six Airborne cases, actual mGBA native loop/roof and physics witnesses, both complete audio/replay suites and precise ELF/ROM payload checks. Preserve test-controller physical acceptance limits.
+- [x] Correct the diagnosed audio-check timing assumption: sample predetermined native race ticks in controller-only, fresh-session preflight and continuous PCM replay. Keep exact full car/race comparisons at both endpoints, bounded waits and explicit missing-tick/reproduction failures. Preserve the C bridge and game code. Add a focused harness regression, obtain review and rerun both complete audio suites.
+- [x] Correct the separate cow-control timing divergence: drive both sessions under NO ENGINE to the same outside-trigger staging pose, freeze and verify full car/race state through real pause/options input, then compare NO ENGINE versus SOUND OFF with identical final throttle input and per-video-frame trigger observation. Preserve all spatial, state, reset, waveform and silence acceptance limits and the original failed traces. Add focused staging/controller regression checks and rerun both complete suites.
+- [x] Run the unchanged 14-course controller benchmark against the exact Performance release, preserving normal speed, Remaster, Fine Dots and Full range. Separate isolated rendering evidence from physics-dependent full-game timings.
 - [ ] Complete a fresh whole-change review, fix confirmed blockers and inspect the exact final diff for private-data leakage. Refresh only the public standard cartridge in GitHub.
 - [ ] Fetch current main, preserve later commits, publish without force, verify exact remote SHA and successful `gba` and `headless-mgba` checks.
 - [ ] Save both fresh full ROMs, combined ROM package and complete private recovery; verify archive hashes, unique safe paths, complete preservation and one fresh restoration. Record exact source/ROM/ELF identities and delivery receipts.
 
 External publication and delivery checkboxes are recorded after execution in the private release metadata and receipts, not asserted prospectively in the source commit.
+
+The original audio check compared equal video-frame counts. On the new Integrated layout, those snapshots held different race ticks (240 versus 243), while the complete car/race state matched exactly at equal native ticks. The prior cartridge happened to reach tick 245 in both sessions. The read-only diagnosis and continuous PCM experiment establish a harness timing correction; they do not justify changing physics or loosening the audio/state acceptance checks.
+
+The next gate exposed a distinct feedback-driver issue: independently piloting the whole cow route under different sound options produced different sampled ticks and then different controller commands, ending 28.6485 units apart. The original Integrated cow audio still matches its linked waveform and the muted route is silent. A shared NO ENGINE prefix, real menu setting change at a verified frozen pose, and common final throttle input yield identical trigger entries on current Integrated, current Classic and prior Integrated without relaxing the five-unit comparison or any audio limit.

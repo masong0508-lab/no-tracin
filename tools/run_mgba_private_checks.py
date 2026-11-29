@@ -42,6 +42,10 @@ RD_IDLE_TICKS = (80, 260)
 RD_IDLE_PREFLIGHT_VIDEO_FRAMES = 600
 RD_COW_RADIUS = 105
 RD_COW_HEIGHT_TOLERANCE = 56
+RD_COW_STAGE_RADIUS = 235
+RD_COW_CAPTURE_RADIUS = RD_COW_RADIUS + 24
+RD_COW_PREFIX_VIDEO_FRAMES = 3600
+RD_COW_FINAL_VIDEO_FRAMES = 120
 
 
 def sha(path: Path) -> str:
@@ -506,66 +510,131 @@ def rd_cow_target(x: float, z: float, points: list, distances: list) -> tuple[fl
     return tuple(p + fraction * (q - p) for p, q in zip(points[segment], points[segment + 1]))
 
 
+def rd_cow_observation(emulator: Emulator, position: tuple[int, int, int], reset: int, sound: int) -> tuple[dict, dict]:
+    state = emulator.telemetry(include_raw=True)
+    car, race = state["car"], state["race"]
+    current_reset = emulator.read("rd_reset_serial")[0]
+    require(current_reset == reset and car["mode"] != 3, "Car reset or crashed during cow approach")
+    require(race["track"] == 8 and race["state"] == 0, "Unexpected cow course or race state")
+    require(state.get("music_active") == 0, "Cow recording contaminated by soundtrack")
+    require(state["sound_option"] == sound, f"Cow SOUND option is {state['sound_option']}, expected {sound}")
+    q8 = [car[axis] for axis in ("x", "y", "z")]
+    x, y, z = (axis / 256 - origin for axis, origin in zip(q8, position))
+    dx, dy, dz = ((axis >> 8) - origin for axis, origin in zip(q8, position))
+    distance, height = math.hypot(x, z), abs(y)
+    observation = {"position_q8": q8, "velocity_q8": [car[axis] for axis in ("vx", "vy", "vz")],
+                   "heading": car["heading"], "mode": car["mode"], "race_tick": race["total_steps"],
+                   "cow_distance": distance, "height_difference": height,
+                   "inside_native": dx * dx + dz * dz <= RD_COW_RADIUS ** 2 and abs(dy) <= RD_COW_HEIGHT_TOLERANCE,
+                   "inside_q8": distance <= RD_COW_RADIUS and height <= RD_COW_HEIGHT_TOLERANCE,
+                   "cow_active": emulator.read("cow_active", bits=8)[0], "reset": current_reset}
+    return state, observation
+
+
+def require_rd_cow_stage(sample: dict) -> None:
+    require(not sample["cow_active"], "Cow started before the capture window")
+    require(sample["cow_distance"] <= RD_COW_STAGE_RADIUS, "Cow stage is beyond the staging radius")
+    require(not (sample["inside_native"] or sample["inside_q8"]), "Cow stage is already inside the trigger")
+
+
+def rd_cow_stage(emulator: Emulator, path: tuple, position: tuple[int, int, int], reset: int,
+                 drive_start: int, heading_before: int, trace: list,
+                 frame_budget: int = RD_COW_PREFIX_VIDEO_FRAMES) -> dict:
+    frame = drive_start
+    while True:
+        state, sample = rd_cow_observation(emulator, position, reset, sound=1)
+        require(not sample["cow_active"], "Cow started before the capture window")
+        if sample["cow_distance"] <= RD_COW_STAGE_RADIUS:
+            require_rd_cow_stage(sample)
+            return {**sample, "video_frame": frame, "raw_car": state["raw_car"], "raw_race": state["raw_race"]}
+        require(frame + 4 <= drive_start + frame_budget,
+                f"Could not stage the Speed & Stunt cow approach within {frame_budget} video frames")
+        # Both sessions use the same NO ENGINE feedback controller up to the pause.
+        x, _, z = (axis / 256 for axis in sample["position_q8"])
+        vx, _, vz = (axis / 256 for axis in sample["velocity_q8"])
+        heading = sample["heading"]
+        tx, tz = rd_cow_target(x, z, *path)
+        wanted = round(math.atan2(tx - x, tz - z) * 65536 / math.tau)
+        change = (heading - heading_before + 32768) % 65536 - 32768
+        steer = (wanted - heading + 32768) % 65536 - 32768 - 2 * change
+        speed = math.hypot(vx, vz)
+        keys = (A if speed < 4.5 else B if speed > 5 else 0) | (RIGHT if steer > 450 else LEFT if steer < -450 else 0)
+        trace.append({**sample, "phase": "prefix", "frame": frame - drive_start, "video_frame": frame, "keys": keys})
+        heading_before = heading
+        frame = emulator.run(4, keys)["frame_after"]
+
+
+def rd_cow_pause_options(emulator: Emulator, position: tuple[int, int, int], reset: int, sound: int) -> dict:
+    paused = emulator.tap(START)
+    before, sample = rd_cow_observation(emulator, position, reset, sound=1)
+    require_rd_cow_stage(sample)
+    for _ in range(3):
+        emulator.tap_option(DOWN)  # RESUME0 -> OPTIONS3
+    emulator.tap(A)
+    emulator.tap(L)  # DRIVE0 -> SYSTEM3; SOUND is row zero
+    emulator.tap_option(RIGHT if sound == 2 else 0)
+    emulator.tap(B)  # back to the pause menu, still frozen
+    after, after_sample = rd_cow_observation(emulator, position, reset, sound)
+    require_rd_cow_stage(after_sample)
+    for block in ("car", "race"):
+        require(before[f"raw_{block}"] == after[f"raw_{block}"], f"Cow Options changed frozen {block} state")
+    return {**sample, "video_frame": paused["frame_after"], "raw_car": before["raw_car"], "raw_race": before["raw_race"]}
+
+
+def rd_cow_final_approach(emulator: Emulator, position: tuple[int, int, int], reset: int, sound: int,
+                          drive_start: int, resume_frame: int, trace: list,
+                          frame_budget: int = RD_COW_FINAL_VIDEO_FRAMES) -> tuple[list[dict], dict]:
+    clips = []
+    frame = resume_frame
+    while True:
+        _, sample = rd_cow_observation(emulator, position, reset, sound)
+        sample.update(frame=frame - drive_start, video_frame=frame)
+        # The native trigger uses integer coordinates. Check both it and the Q8 geometry.
+        if sample["inside_native"] and sample["inside_q8"]:
+            require(clips, "Car crossed the cow trigger before capture began")
+            require(sample["cow_active"] == int(sound == 1), "Cow playback state disagrees with SOUND setting")
+            return clips, sample
+        if not clips:
+            require(not sample["cow_active"], "Cow started before the capture window")
+        capture = clips or (sample["cow_distance"] <= RD_COW_CAPTURE_RADIUS
+                            and sample["height_difference"] < RD_COW_HEIGHT_TOLERANCE)
+        frames = 1 if capture else 4
+        require(frame + frames <= resume_frame + frame_budget,
+                f"Final cow approach did not reach the trigger within {frame_budget} video frames")
+        trace.append({**sample, "phase": "final", "keys": A})
+        tag = f"cow-approach-{len(clips):03}" if capture else "-"
+        result = emulator.run(frames, A, tag=tag)
+        if capture:
+            clips.append(result)
+        frame = result["frame_after"]
+
+
 def rd_cow_drive(executable: Path, rom: Path, out: Path, sy: dict, path: tuple,
                 position: tuple[int, int, int], sound: int) -> dict:
     emulator = Emulator(executable, rom, out / f"cow-sound-{sound}", sy)
     trace = []
-    approach_clips = []
-    cow_x, cow_y, cow_z = position
     try:
-        select_gameplay_course(emulator, 8, sound, option_presses=2)
+        select_gameplay_course(emulator, 8, 1, option_presses=2)
         emulator.tap(A)
         emulator.run(240)
-        emulator.run(180)
+        drive_start = emulator.run(180)["frame_after"]
         start = emulator.telemetry()
-        require(start["race"]["track"] == 8 and start["music_active"] == 0, "Wrong cow course or music state")
         reset = emulator.read("rd_reset_serial")[0]
-        heading_before = start["car"]["heading"]
-        # Keep steering around native traffic, including during the final
-        # approach. Allow time for contact recovery without restarting.
-        for frame in range(0, 3600, 4):
-            car = [signed(value) for value in emulator.read("g_car", 15)]
-            x, y, z, vx, _, vz = (value / 256 for value in car[:6])
-            active = emulator.read("cow_active", bits=8)[0]
-            current_reset = emulator.read("rd_reset_serial")[0]
-            distance = math.hypot(x - cow_x, z - cow_z)
-            height_difference = abs(y - cow_y)
-            require(current_reset == reset and car[14] != 3, "Car reset or crashed during cow approach")
-            # The production trigger measures integer world coordinates.
-            # Retain the existing Q8 checkpoint as a second geometry check.
-            dx, dy, dz = ((axis >> 8) - value for axis, value in zip(car[:3], position))
-            inside_native = dx * dx + dz * dz <= RD_COW_RADIUS ** 2 and abs(dy) <= RD_COW_HEIGHT_TOLERANCE
-            if inside_native and distance <= RD_COW_RADIUS and height_difference <= RD_COW_HEIGHT_TOLERANCE:
-                require(approach_clips, "Car crossed the cow trigger before capture began")
-                break
-            if not approach_clips:
-                require(not active, "Cow started before the capture window")
-            heading = car[6]
-            tx, tz = rd_cow_target(x, z, *path)
-            wanted = round(math.atan2(tx - x, tz - z) * 65536 / math.tau)
-            change = (heading - heading_before + 32768) % 65536 - 32768
-            steer = (wanted - heading + 32768) % 65536 - 32768 - 2 * change
-            speed = math.hypot(vx, vz)
-            keys = (A if speed < 4.5 else B if speed > 5 else 0) | (RIGHT if steer > 450 else LEFT if steer < -450 else 0)
-            trace.append({"frame": frame, "position_q8": car[:3], "velocity_q8": car[3:6],
-                          "heading": heading, "mode": car[14], "keys": keys,
-                          "cow_distance": round(distance, 3), "cow_active": active, "reset": current_reset})
-            heading_before = heading
-            if approach_clips or (distance <= RD_COW_RADIUS + 10 and height_difference < RD_COW_HEIGHT_TOLERANCE):
-                approach_clips.append(emulator.run(4, keys, tag=f"cow-approach-{len(approach_clips):03}"))
-            else:
-                emulator.run(4, keys)
-        else:
-            raise AssertionError("The input-driven approach did not reach the Speed & Stunt cow")
+        selected = rd_cow_stage(emulator, path, position, reset, drive_start, start["car"]["heading"], trace)
+        frozen = rd_cow_pause_options(emulator, position, reset, sound)
+        resume = emulator.run(4, B)["frame_after"]
+        staging = {"selected": selected, "frozen": frozen, "drive_start_video_frame": drive_start,
+                   "resume_video_frame": resume}
+        write_json(emulator.out / "staging.json", staging)
+        approach_clips, entry = rd_cow_final_approach(emulator, position, reset, sound, drive_start, resume, trace)
 
-        require(active == int(sound == 1), "Cow playback state disagrees with SOUND setting")
         approach = approach_clips[-1]
         playback = emulator.run(120, tag="cow-playback")
         clips = [*approach_clips, playback]
         require(all(before["frame_after"] == after["frame_before"] for before, after in zip(clips, clips[1:])),
                 "Cow PCM clips are not contiguous")
-        require(emulator.read("cow_active", bits=8)[0] == 0, "Cow sample did not stop")
-        require(emulator.read("rd_reset_serial")[0] == reset, "Car reset around the cow trigger")
+        _, finished = rd_cow_observation(emulator, position, reset, sound)
+        require(not finished["cow_active"], "Cow sample did not stop")
         require(approach["telemetry"]["music_active"] == playback["telemetry"]["music_active"] == 0,
                 "Cow recording contaminated by soundtrack")
         if sound == 1:
@@ -574,11 +643,13 @@ def rd_cow_drive(executable: Path, rom: Path, out: Path, sy: dict, path: tuple,
             for clip in approach_clips:
                 is_silent(clip["pcm"])
             is_silent(playback["pcm"])
-        return {"sound": sound, "start": start, "approach": approach, "playback": playback,
+        return {"sound": sound, "start": start, "staging": staging, "entry": entry,
+                "approach": approach, "playback": playback,
                 "approach_clips": [clip["pcm"]["file"] for clip in approach_clips],
-                "trace_file": str(emulator.out / "route-trace.json"), "drive_frames": frame,
-                "entry_distance": round(distance, 3), "entry_height_difference": round(height_difference, 3),
-                "cow_active_after_entry": active, "reset_serial": reset}
+                "trace_file": str(emulator.out / "route-trace.json"), "drive_frames": entry["frame"],
+                "entry_distance": round(entry["cow_distance"], 3),
+                "entry_height_difference": round(entry["height_difference"], 3),
+                "cow_active_after_entry": entry["cow_active"], "reset_serial": reset}
     finally:
         emulator.close()
         write_json(emulator.out / "route-trace.json", trace)
@@ -619,18 +690,22 @@ def rd_cow_checks(executable: Path, rom: Path, out: Path, sy: dict, manifest: Pa
     muted_trace = json.loads(Path(muted["trace_file"]).read_text())
     require(with_cow["start"]["car"] == muted["start"]["car"], "Cow control initial car states differ")
     require(with_cow["reset_serial"] == muted["reset_serial"], "Cow control reset serials differ")
+    require(with_cow["staging"] == muted["staging"], "Cow control selected or frozen staging states differ")
+    require([row for row in active_trace if row["phase"] == "prefix"] ==
+            [row for row in muted_trace if row["phase"] == "prefix"], "Cow control prefix trajectories differ")
     active_entry = with_cow["approach"]["telemetry"]["car"]
     muted_entry = muted["approach"]["telemetry"]["car"]
     entry_difference = math.dist([active_entry[k] for k in ("x", "y", "z")],
                                  [muted_entry[k] for k in ("x", "y", "z")]) / 256
     require(entry_difference <= 5, "Cow control entry positions are over five world units apart")
-    # Both sessions use the same driver and source checkpoint. Video-frame
-    # sampling can expose different simulation ticks during the approach.
-    # Preserve equality and separation as diagnostics for the full trace.
-    max_difference = max(math.dist(a["position_q8"], b["position_q8"]) / 256
-                         for a, b in zip(active_trace, muted_trace))
+    # Compare only common video frames when the final capture segments differ.
+    active_by_frame = {row["video_frame"]: row["position_q8"] for row in active_trace}
+    muted_by_frame = {row["video_frame"]: row["position_q8"] for row in muted_trace}
+    max_difference = max(math.dist(active_by_frame[frame], muted_by_frame[frame]) / 256
+                         for frame in active_by_frame.keys() & muted_by_frame.keys())
     comparison = rd_cow_match(reference, out / "cow-sound-1", with_cow["approach_clips"])
     return {"result": "passed", "placements_examined": 1, "matched_approach": True,
+            "matched_staged_car_and_race_state": True,
             "cow_placement": {"track": 8, "position": position, "radius": RD_COW_RADIUS,
                               "height_tolerance": RD_COW_HEIGHT_TOLERANCE},
             "trajectory_comparison": {"exact_pre_entry_trace_match": active_trace == muted_trace,
