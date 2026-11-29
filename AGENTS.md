@@ -1,6 +1,6 @@
 # No Tracin' — recovered complete development baseline
 
-## Active user delivery rule — November 28, 2026
+## Active user delivery rule — November 29, 2026
 
 - Continue development on `main`; do not create pull requests or leave completed work only on another branch. The user explicitly authorized direct updates to main.
 - Preserve all public history and recovered features. Fetch and compare the remote before pushing. Update main without force after relevant tests and both the public and complete private builds pass. Inspect the remote SHA and its CI checks after each push; fix failures before calling delivery complete.
@@ -8,7 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include source, private inputs, exact hashes, reproducible commands and honest verification limits.
 
 ## Read first
-- `CODEX_START.md` is the current workspace/runbook; `docs/ACCURACY_REFINEMENT_20261128.md` records the latest accuracy/performance pass. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.
+- `CODEX_START.md` is the current workspace/runbook; `docs/PERFORMANCE_REFINEMENT_20261129.md` records the latest rendering and steering pass, following `docs/ACCURACY_REFINEMENT_20261128.md`. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.
 - This checkout starts with the private Camera Index lineage **plus** the original-plane contact implementation reconciled from GitHub PR #7 (`b2610313d9a85391f730c8b66304a5c578eb1662`). The original release manifest and recovery records remain under `Recovery/`. Game implementation files retain their repo-relative paths; extracted fixture tables belong in PrivateBuildData.
 
 ## Non-negotiable preservation rules
@@ -24,6 +24,7 @@
 4. Record exact commands, compiler versions, hashes, results and remaining limitations. ARM instruction probes do not establish hardware FPS, audio audibility, or full playthroughs. Run actual mGBA/physical hardware tests when available.
 
 ## Current priorities
+- Continue the finite-face Airborne landing investigation with an explicit representable Q8 contact contract. The November 29 boundary oracle found admissions/misses, but rational membership alone did not prove a valid rounded contact. No permissive tolerance or speculative snap was shipped. Also retain the measured residual drift in some native motion/handling combinations as a separate follow-up.
 - Verify full steered Race Drivin' courses and restore missing actual road/scenery geometry; preserve original post-intro starting poses and traffic placement. Investigate off-road recovery, all motion/handling modes and cockpit inversion.
 - Diagnose audible output in a real emulator, including engine, cow, stereo menu music and replay, rather than treating register writes as proof of sound. Preserve +4 semitone / 108% arcade music arrangement unless explicitly requested otherwise.
 - Improve source-faithful graphics, culling and actual frame pacing without degrading visual detail or changing physics speed. Retain Remaster, classic and other profiles; preserve original 32X exact road planes and deck continuity.

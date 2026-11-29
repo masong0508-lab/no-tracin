@@ -81,9 +81,11 @@
 
 **Files:** Release report, `AGENTS.md`, `CODEX_START.md`, public `notracin.gba`; private evidence and packaging outside tracked source.
 
-- [ ] Review the complete change and preserve a recoverable source/evidence checkpoint before lengthy final validation.
-- [ ] Run the complete private suite, public-only suite and standard build; build Integrated and Classic sequentially in fresh directories.
-- [ ] Verify every private-input, linked-feature and memory guard, matching original audio bytes, checked ARM maps/Airborne scenarios and controller-only actual mGBA driving/audio/replay behavior.
-- [ ] Measure final source ROM frame windows and compare with the prior release separately from isolated optimization measurements; capture useful before/after graphics evidence.
+- [x] Review the complete change and preserve a recoverable source/evidence checkpoint before lengthy final validation.
+- [x] Run the complete private suite, public-only suite and standard build; build Integrated and Classic sequentially in fresh directories.
+- [x] Verify every private-input, linked-feature and memory guard, matching original audio bytes, checked ARM maps/Airborne scenarios and controller-only actual mGBA driving/audio/replay behavior.
+- [x] Measure final source ROM frame windows and compare with the prior release separately from isolated optimization measurements; capture useful before/after graphics evidence.
 - [ ] Push reviewed source directly to main without force, verify exact remote identity and both successful CI jobs, and preserve the previous release.
 - [ ] Package and save both new ROMs, combined ROM package and complete private recovery with exact source/ROM/ELF identities, evidence and honest limits.
+
+The last two external delivery steps are recorded after execution in the private `performance-release.json`, the package receipts and the exact-head CI records. They are not marked prospectively in this source commit.

@@ -374,9 +374,15 @@ def rd_cow_path(manifest: Path) -> tuple[list[tuple[float, float]], list[float]]
     require(speed_and_stunt["name"] == "Speed & Stunt", "Unexpected private RD map order")
     main, stunt = speed_and_stunt["source_sections"]
     origin = speed_and_stunt["transform_origin"]
-    # Follow the initial straight from the source start, then the fork.
-    points = [tuple(((p[axis] + p[axis + 3]) / 2 - origin[axis]) / 2 for axis in (0, 2))
-              for p in (*main[3:12], *stunt[:6])]
+    # Follow the source start's half of the straight to clear native traffic,
+    # then use the original centre of the stunt fork for the cow approach.
+    points = []
+    for sections, first_edge_weight in ((main[3:12], 0.75), (stunt[:6], 0.5)):
+        for section in sections:
+            points.append(tuple(
+                (first_edge_weight * section[axis] + (1 - first_edge_weight) * section[axis + 3]
+                 - origin[axis]) / 2 for axis in (0, 2)
+            ))
     distances = [0.0]
     for start, end in zip(points, points[1:]):
         distances.append(distances[-1] + math.dist(start, end))
