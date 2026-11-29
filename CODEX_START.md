@@ -4,7 +4,7 @@ The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. T
 
 ## Complete private game
 
-Extract the latest `NoTracin_Main_Recovery_2026-11-28.zip` and open its `NoTracin-Main` folder. Alternatively, clone current main and add the matching `PrivateBuildData`, `Donors` and `Recovery` folders from that checkpoint. Integrated contains 11 driving courses and six Airborne environments. Classic retains all 11 driving courses without Airborne. The optional Genesis/SVP bank remains in source but is not enabled in these two builds.
+Extract the latest `NoTracin_Main_Recovery_2026-11-28.zip` and run its `restore_game.sh` script. It creates a new checkout at the exact source commit recorded in the package and adds the matching private inputs without modifying an existing checkout. Open the resulting `NoTracin-Work` folder. Alternatively, clone current main and add the matching private folders from the checkpoint's `NoTracin-Main` directory. Current source and its history are preserved in GitHub; the recovery package carries the private inputs, ROMs, evidence and source identity. Integrated contains 11 driving courses and six Airborne environments. Classic retains all 11 driving courses without Airborne. The optional Genesis/SVP bank remains in source but is not enabled in these two builds.
 
 Use Bash, a host C compiler, GNU binutils (`nm`), Clang/LLD/LLVM objcopy 17 and Python 3.11 or newer. Verified complete builds use LLVM 17.0.6. Install dependencies in a virtual environment:
 
