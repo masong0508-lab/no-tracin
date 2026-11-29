@@ -38,6 +38,8 @@ from PIL import Image
 
 A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, L = 1, 2, 4, 8, 16, 32, 64, 128, 512
 ROOT = Path(__file__).resolve().parents[1]
+RD_IDLE_TICKS = (80, 260)
+RD_IDLE_PREFLIGHT_VIDEO_FRAMES = 600
 RD_COW_RADIUS = 105
 RD_COW_HEIGHT_TOLERANCE = 56
 
@@ -57,6 +59,13 @@ def require(condition: bool, message: str) -> None:
 
 def signed(value: int) -> int:
     return value - (1 << 32) if value & (1 << 31) else value
+
+
+def race_telemetry(words: list[int]) -> dict:
+    return {name: signed(words[offset // 4]) for name, offset in {
+        "mode": 0, "track": 4, "progress": 12, "laps_completed": 24,
+        "total_steps": 32, "time_left": 72, "position": 80, "state": 84,
+    }.items()}
 
 
 def read_symbols(path: Path) -> tuple[dict, dict]:
@@ -152,7 +161,7 @@ class Emulator:
     def read(self, name: str, count: int = 1, bits: int = 32) -> list[int]:
         return self.command(f"read {self.symbols[name]:x} {bits} {count}")["values"]
 
-    def telemetry(self) -> dict:
+    def telemetry(self, *, include_raw: bool = False) -> dict:
         race = self.read("g_race", 29)
         car = self.read("g_car", 56)
         track = self.read("g_track")[0]
@@ -161,10 +170,7 @@ class Emulator:
             "rendered_frames": self.read("g_frames")[0],
             "preview_track": preview if 0 <= preview < 11 else None,
             "sound_option": self.read("g_opt", 16, 8)[12],
-            "race": {name: signed(race[offset // 4]) for name, offset in {
-                "mode": 0, "track": 4, "progress": 12, "laps_completed": 24,
-                "total_steps": 32, "time_left": 72, "position": 80, "state": 84,
-            }.items()},
+            "race": race_telemetry(race),
             "car": {name: signed(car[offset // 4]) for name, offset in {
                 "x": 0, "y": 4, "z": 8, "vx": 12, "vy": 16, "vz": 20,
                 "heading": 24, "mode": 56, "rpm": 136, "gear": 140, "throttle": 160,
@@ -173,6 +179,8 @@ class Emulator:
         for symbol in ("active", "selected", "auto_request"):
             if symbol in self.symbols:
                 result["music_" + symbol] = self.read(symbol, bits=8)[0]
+        if include_raw:
+            result.update(raw_car=car, raw_race=race)
         return result
 
     def run(self, frames: int, keys: int = 0, tag: str = "-") -> dict:
@@ -194,9 +202,9 @@ class Emulator:
             write_json(self.out / f"{tag}.json", result)
         return result
 
-    def tap(self, key: int) -> None:
+    def tap(self, key: int) -> dict:
         self.run(20, key)
-        self.run(65)
+        return self.run(65)
 
     def tap_option(self, key: int) -> None:
         # Options polls every VBlank and repeats held D-pad inputs.
@@ -296,6 +304,90 @@ def select_gameplay_course(emulator: Emulator, track: int, sound: int, option_pr
     require(emulator.telemetry()["preview_track"] == track, "Wrong controller-selected course")
 
 
+def enter_gameplay_course(emulator: Emulator, track: int, sound: int, preview_tag: str) -> tuple[dict, int]:
+    # Match the sound-option timelines by visiting the real options menu for both.
+    select_gameplay_course(emulator, track, sound, option_presses=1)
+    preview = emulator.run(60, tag=preview_tag)
+    entered = emulator.tap(A)
+    require(emulator.telemetry()["race"]["track"] == track, "Wrong race course")
+    return preview, entered["frame_after"]
+
+
+def require_rd_idle_course(race: dict, frame: int) -> None:
+    require(race["track"] == 8, f"Wrong RD idle course {race['track']} at video frame {frame}")
+    require(race["state"] == 0, f"Unexpected RD idle race state {race['state']} at video frame {frame}")
+
+
+def rd_idle_checkpoint(emulator: Emulator, frame: int) -> dict:
+    state = emulator.telemetry(include_raw=True)
+    require_rd_idle_course(state["race"], frame)
+    require(state.get("music_active") == 0, f"RD idle control contaminated by music at video frame {frame}")
+    require(state["car"]["throttle"] == 0, f"Unexpected RD idle throttle at video frame {frame}")
+    return {"video_frame": frame, "race_tick": state["race"]["total_steps"],
+            **{name: state[name] for name in ("car", "race", "raw_car", "raw_race")}}
+
+
+def find_rd_idle_window(emulator: Emulator, course_entry_frame: int,
+                        frame_budget: int = RD_IDLE_PREFLIGHT_VIDEO_FRAMES) -> dict:
+    require("active" in emulator.symbols, "Missing RD idle music telemetry")
+    timing = {"course_entry_video_frame": course_entry_frame}
+    frame, previous_tick = course_entry_frame, None
+    endpoint, target = "entry", RD_IDLE_TICKS[0]
+    for elapsed in range(frame_budget + 1):
+        if elapsed:
+            frame = emulator.run(1)["frame_after"]
+        race = race_telemetry(emulator.read("g_race", 29))
+        require_rd_idle_course(race, frame)
+        require(emulator.read("active", bits=8)[0] == 0,
+                f"RD idle control contaminated by music at video frame {frame}")
+        tick = race["total_steps"]
+        require(previous_tick is None or tick >= previous_tick,
+                f"RD idle clock moved backward from {previous_tick} to {tick} at video frame {frame}")
+        require(tick <= target,
+                f"RD idle preflight skipped a stable tick {target}: saw {tick} at video frame {frame}")
+        # Require two successive VBlanks at the predetermined tick. This avoids
+        # picking the boundaries by comparing state, which is the test result.
+        if tick == previous_tick == target:
+            timing[endpoint] = rd_idle_checkpoint(emulator, frame)
+            if endpoint == "exit":
+                return timing
+            endpoint, target = "exit", RD_IDLE_TICKS[1]
+        previous_tick = tick
+    raise AssertionError(f"Timed out waiting for stable RD idle tick {target} after {frame_budget} video frames")
+
+
+def verify_rd_idle_replay(emulator: Emulator, frame: int, expected: dict, endpoint: str) -> None:
+    actual = rd_idle_checkpoint(emulator, frame)
+    require(frame == expected["video_frame"],
+            f"RD idle replay {endpoint} reached video frame {frame}, expected {expected['video_frame']}")
+    require(actual["race_tick"] == expected["race_tick"],
+            f"RD idle replay {endpoint} reached tick {actual['race_tick']}, expected {expected['race_tick']}")
+    for block in ("car", "race"):
+        require(actual[f"raw_{block}"] == expected[f"raw_{block}"],
+                f"RD idle replay {endpoint} raw {block} differs from preflight at tick {actual['race_tick']}")
+
+
+def capture_rd_idle_window(emulator: Emulator, course_entry_frame: int, timing: dict) -> dict:
+    require(course_entry_frame == timing["course_entry_video_frame"],
+            "RD idle replay course-entry video frame differs from preflight")
+    entry, exit = timing["entry"], timing["exit"]
+    duration = exit["video_frame"] - entry["video_frame"]
+    require(duration >= 180, f"RD idle capture too short: {duration} video frames, require at least 180")
+    wait = entry["video_frame"] - course_entry_frame
+    frame = emulator.run(wait)["frame_after"]
+    verify_rd_idle_replay(emulator, frame, entry, "entry")
+    idle = emulator.run(duration, tag="engine-idle")
+    require(idle["frame_before"] == frame, "RD idle capture start differs from verified entry")
+    verify_rd_idle_replay(emulator, idle["frame_after"], exit, "exit")
+    return idle
+
+
+def require_matched_rd_idle_windows(on: dict, off: dict) -> None:
+    for endpoint in ("entry", "exit"):
+        for field, label in (("car", "car"), ("race", "race"), ("raw_car", "raw car"), ("raw_race", "raw race")):
+            require(on[endpoint][field] == off[endpoint][field], f"RD idle control {endpoint} {label} states differ")
+
+
 def replay_checks(emulator: Emulator) -> dict:
     emulator.run(20)
     emulator.tap(L | SELECT)
@@ -324,15 +416,24 @@ def replay_checks(emulator: Emulator) -> dict:
 
 def gameplay(executable: Path, rom: Path, out: Path, sy: dict, track: int, no_engine: bool) -> dict:
     suffix = "no-engine" if no_engine else "sound-on"
-    emulator = Emulator(executable, rom, out / f"track-{track}-{suffix}", sy)
+    run_dir = out / f"track-{track}-{suffix}"
+    if track == 8:
+        preflight = Emulator(executable, rom, run_dir / "idle-preflight", sy)
+        try:
+            _, course_entry_frame = enter_gameplay_course(preflight, track, int(no_engine), "-")
+            idle_timing = find_rd_idle_window(preflight, course_entry_frame)
+            write_json(preflight.out / "checkpoints.json", idle_timing)
+        finally:
+            preflight.close()
+
+    emulator = Emulator(executable, rom, run_dir, sy)
     try:
-        # Match the ON and NO ENGINE timelines; both visit the real option menu.
-        select_gameplay_course(emulator, track, int(no_engine), option_presses=1)
-        preview = emulator.run(60, tag="course-preview")
-        emulator.tap(A)
-        require(emulator.telemetry()["race"]["track"] == track, "Wrong race course")
-        emulator.run(240)  # finish countdown and starting jingle
-        idle = emulator.run(180, tag="engine-idle")
+        preview, course_entry_frame = enter_gameplay_course(emulator, track, int(no_engine), "course-preview")
+        if track == 8:
+            idle = capture_rd_idle_window(emulator, course_entry_frame, idle_timing)
+        else:
+            emulator.run(240)  # finish countdown and starting jingle
+            idle = emulator.run(180, tag="engine-idle")
         before = emulator.telemetry()
         drive = emulator.run(300, A, tag="accelerating")
         after = drive["telemetry"]
@@ -354,8 +455,10 @@ def gameplay(executable: Path, rom: Path, out: Path, sy: dict, track: int, no_en
                   "driving_capture": drive, "driving_video_frames": 300,
                   "displayed_frames_per_emulated_second": round(fps, 6),
                   "progress_delta": after["race"]["progress"] - before["race"]["progress"]}
-        if track == 8 and not no_engine:
-            result["replay"] = replay_checks(emulator)
+        if track == 8:
+            result["idle_timing"] = idle_timing
+            if not no_engine:
+                result["replay"] = replay_checks(emulator)
         return result
     finally:
         emulator.close()
@@ -615,7 +718,12 @@ def main() -> None:
         on, off = result["gameplay"][1:]
         require(on["idle"]["telemetry"]["car"] == off["idle"]["telemetry"]["car"], "RD idle control car states differ")
         require(on["idle"]["telemetry"]["race"] == off["idle"]["telemetry"]["race"], "RD idle control race states differ")
+        require_matched_rd_idle_windows(on["idle_timing"], off["idle_timing"])
         result["rd_engine_isolation"] = {"matched_idle_car_and_race_state": True,
+            "matched_full_car_and_race_at_both_endpoints": True, "race_ticks": list(RD_IDLE_TICKS),
+            "video_frame_intervals": {
+                name: [row["idle"]["frame_before"], row["idle"]["frame_after"]]
+                for name, row in (("sound_on", on), ("no_engine", off))},
             "music_active": False, "sound_on_pcm": on["idle"]["pcm"], "no_engine_pcm": off["idle"]["pcm"],
             "result": "varying PCM with engine ON; silence with NO ENGINE through the controller menu"}
         print("PASS matched Race Drivin' idle engine and manual replay pause/resume", flush=True)
