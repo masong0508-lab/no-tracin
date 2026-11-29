@@ -17,7 +17,8 @@ typedef struct {s16 x,y;u32 info;} SourceProjected;
 extern SourceProjected r_source_projected[R_SOURCE_MAX_VERTICES];
 void r_source_begin_prepared(const Vec3 *cv);
 static inline __attribute__((always_inline)) u32 r_source_outcode(s32 x,s32 y,s32 z){
-    s32 x5=x*5,z4=z*4,y15=y*15,z8=z*8;
+    s32 bound=r_frustum_bound_depth(z);
+    s32 x5=x*5,z4=bound*4,y15=y*15,z8=bound*8;
     return ((u32)z<<10)|0x3e0u|(x5>z4)|((-x5>z4)<<1)|((y15>z8)<<2)|((-y15>z8)<<3)|((z<24)<<4);
 }
 void r_source_vertices_cam(const Sh2Vertex *v, Vec3 *cv, s32 count);

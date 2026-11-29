@@ -58,6 +58,9 @@ class PrivateMapContactTests(unittest.TestCase):
     def test_banked_traffic_collision(self):
         self.run_host("rd_banked_traffic_host", ("WITH_RD_SOURCE", "WITH_RD_MODELS", "WITH_RD_SCENE_RUNTIME"))
 
+    def test_native_traffic_and_scene_contacts(self):
+        self.run_host("rd_scene_traffic_host", ("WITH_RD_SOURCE", "WITH_RD_MODELS", "WITH_RD_SCENE_RUNTIME"))
+
     def test_pitched_road_and_scenery_visibility(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp=Path(tmp)

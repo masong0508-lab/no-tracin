@@ -1479,7 +1479,7 @@ static s32 play(s32 load_from, s32 track, s32 race_mode, s32 editor)
                     s32 next=g_race.lap+1;
                     if(next>=2&&next<=5)music_auto_cue(0x8a+next-2,0);
                 }else if(g_race.cp_given!=audio_cp && g_race.mode==RACE_ARCADE && g_race.state==RS_RACING){
-                    music_auto_cue(0x85+auto_slot,0);
+                    music_auto_event(0x85+auto_slot);
                 }
                 audio_lap=g_race.lap;audio_cp=g_race.cp_given;audio_state=g_race.state;
             }

@@ -1269,7 +1269,9 @@ void race_step(Car *player, s32 started)
                     s32 n=source_next_gate;
                     source_next_gate=(n==2)?0:2;
                     if(!(source_paid_mask&(1<<n))){
-                        source_paid_mask|=1<<n;g->time_left=vr_cheat_award(g->time_left,source_section_time(n));g->extend_flash=120;
+                        source_paid_mask|=1<<n;
+                        g->cp_given++;
+                        g->time_left=vr_cheat_award(g->time_left,source_section_time(n));g->extend_flash=120;
                         game_message(n==1?"CHECKPOINT 1":"CHECKPOINT 2","EXTENDED TIME",PAL_GREEN,120);
                         sound_play(SFX_CHECKPOINT);
                     }

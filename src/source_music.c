@@ -135,13 +135,15 @@ void music_set_auto(s32 enabled){
 }
 // Cue numbers, not catalogue indices: invalid/zero explicitly silence
 // automatic music. Manual listening remains independent of gameplay.
-void music_auto_cue(s32 id,s32 loop){
+static void music_auto_request(s32 id,s32 loop,s32 restart){
     if(!auto_mode)return;
     s32 i=cue_index(id);if(i<0)id=0;
-    if(auto_request==id&&auto_repeat==!!loop)return;
+    if(auto_request==id&&auto_repeat==!!loop&&(!restart||!id))return;
     auto_request=id;auto_repeat=!!loop;
     if(!id)music_stop();else music_play(i);
 }
+void music_auto_cue(s32 id,s32 loop){music_auto_request(id,loop,0);}
+void music_auto_event(s32 id){music_auto_request(id,0,1);}
 void music_tick(void){
     if(active&&(u32)(clock_now()-started)>=play_samples*1024u){
         if(auto_mode&&!auto_repeat)music_stop();else music_start(selected,loop_start(selected));

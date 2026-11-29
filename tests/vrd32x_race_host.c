@@ -112,12 +112,32 @@ static void run(int slot){
     const VrdRaceGate *cp1=vrd32x_race_gate(slot,1);
     for(int d=gd;d<cp1->relative_d-120;d+=10){pose(&c,d,0,&hint);race_step(&c,1);}
     assert(source_lap_live && source_next_gate==1);
+    assert(g_race.cp_given==0);
     int old_paid=source_paid_mask;
     g_race.progress-=320;
     for(int d=cp1->relative_d-120;d<cp1->relative_d+120 && source_next_gate==1;d+=5){pose(&c,d,0,&hint);race_step(&c,1);}
     assert(source_next_gate==2 && source_paid_mask==(old_paid|2));
+    assert(g_race.cp_given==1);
     assert(iabs(g_race.progress-g_race.last_d)<20);
     printf("GATE DRIFT slot %d: physical CP1 accepted, corrected 320-unit projection drift\n",slot);
+    // Miss CP2 while crashed, return through the start line, then pass CP1 again.
+    int retry_d=g_race.last_d;
+    while(source_next_gate==2 && retry_d<lap+120 && g_race.state==RS_RACING){
+        retry_d+=10;
+        pose(&c,retry_d,0,&hint);
+        if(iabs(retry_d-cp2->relative_d)<120)c.mode=CAR_CRASH;
+        race_step(&c,1);
+    }
+    assert(source_next_gate==1 && g_race.lap==0 && source_paid_mask==(old_paid|2));
+    old_clock=g_race.time_left;old_sfx=checkpoint_sfx;
+    int retry_steps=0;
+    while(source_next_gate==1 && retry_d<lap+cp1->relative_d+120 && g_race.state==RS_RACING){
+        retry_d+=10;retry_steps++;
+        pose(&c,retry_d,0,&hint);
+        race_step(&c,1);
+    }
+    assert(source_next_gate==2 && g_race.cp_given==1 && checkpoint_sfx==old_sfx);
+    assert(g_race.time_left==old_clock-retry_steps);
     // Actual off-road supported display-mesh samples exist and their
     // production height lookup never substitutes them for a BSP road.
     int grass=0,road=0;
@@ -151,12 +171,13 @@ static void run(int slot){
     }
     printf("END slot %d state %d lap %d progress %d d %d cps %d saves %d off %d rival_off %d max_rival_height_err %d\n",slot,g_race.state,g_race.lap,g_race.progress,d,checkpoint_sfx,saves,off,rival_off,maxerr);fflush(stdout);
     assert(g_race.state==RS_GOAL && g_race.lap==3 && checkpoint_sfx==6 && saves>=1);
+    assert(g_race.cp_given==6);
     assert(race_best_lap(course)>0 && race_best_time(course)>0);
     assert(g_race.position>=1 && g_race.position<=16);
     assert(off==0);assert(rival_off==0);assert(maxerr<=30);
     // Free Drive still has no credits/opponents, even when a source record exists.
     race_begin(course,RACE_FREE,&c);for(int i=0;i<200;i++)race_step(&c,1);
-    assert(g_race.lap==0 && g_race.mode==RACE_FREE && !g_race.slipstream);
+    assert(g_race.lap==0 && g_race.cp_given==0 && g_race.mode==RACE_FREE && !g_race.slipstream);
 }
 /* Real donor-backed single-deck airborne witness from the Highland
  * softbody controller run. Do not fake a second deck or ground contact. */

@@ -988,7 +988,8 @@ static inline __attribute__((always_inline)) s32 in_view(const Vec3 *v, s32 n)
 {
     u32 left = 1, right = 1, top = 1, bottom = 1;
     for (s32 i = 0; i < n; i++) {
-        s32 x5 = v[i].x * 5, z4 = v[i].z * 4, y15 = v[i].y * 15, z8 = v[i].z * 8;
+        s32 bound = r_frustum_bound_depth(v[i].z);
+        s32 x5 = v[i].x * 5, z4 = bound * 4, y15 = v[i].y * 15, z8 = bound * 8;
         right  &= x5 > z4;
         left   &= -x5 > z4;
         top    &= y15 > z8;

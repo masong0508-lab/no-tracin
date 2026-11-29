@@ -20,7 +20,7 @@ typedef struct {
     s32 lap_times[MAX_LAPS];
     s32 best_lap;             // fastest lap this race
     s32 time_left;            // physics steps on the clock (arcade)
-    s32 cp_given;             // half-lap checkpoints passed
+    s32 cp_given;             // awarded checkpoints, or native gate visits
     s32 position;             // 1 = leading
     s32 state, end_timer;
     s32 extend_flash, wrong_way, wrong_steps;

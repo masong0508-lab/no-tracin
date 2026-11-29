@@ -8,7 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include source, private inputs, exact hashes, reproducible commands and honest verification limits.
 
 ## Read first
-- `CODEX_START.md` is the current workspace/runbook. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.
+- `CODEX_START.md` is the current workspace/runbook; `docs/ACCURACY_REFINEMENT_20261128.md` records the latest accuracy/performance pass. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.
 - This checkout starts with the private Camera Index lineage **plus** the original-plane contact implementation reconciled from GitHub PR #7 (`b2610313d9a85391f730c8b66304a5c578eb1662`). The original release manifest and recovery records remain under `Recovery/`. Game implementation files retain their repo-relative paths; extracted fixture tables belong in PrivateBuildData.
 
 ## Non-negotiable preservation rules

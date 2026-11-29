@@ -12,6 +12,24 @@ static void world(const RdTrafficState*s,const double *l,s32*p){
     double R[]={cs*bc-sn*ps*bs,pc*bs,-sn*bc-cs*ps*bs},U[]={-sn*ps*bc-cs*bs,pc*bc,-cs*ps*bc+sn*bs},F[]={sn*pc,ps,cs*pc};
     for(int k=0;k<3;k++)p[k]=(&s->x)[k]+(s32)round(R[k]*l[0]+U[k]*l[1]+F[k]*l[2]);
 }
+
+// Exercise all six faces from outside and from an already-embedded node.
+// The double-precision transform is independent of the production Q14 basis.
+static int face_pair(const RdTrafficState *s,const RdTrafficModel *m,int axis,int sign){
+    const int radius=4*256;
+    double q[3],p[3],unit[3]={0};
+    for(int k=0;k<3;k++)q[k]=p[k]=(m->bounds[k]+m->bounds[k+3])*64.0;
+    int boundary=m->bounds[axis+(sign>0?3:0)]*128+sign*radius;
+    p[axis]=boundary+sign*256;q[axis]=boundary-sign*256;unit[axis]=sign*16384;
+    s32 from[3],to[3],expected[3],entry[3],settled[3],entry_pen=0,settled_pen=0;
+    world(s,p,from);world(s,q,to);world(s,unit,expected);
+    if(!rd_traffic_contact(0,to,from,radius,entry,&entry_pen) ||
+       !rd_traffic_contact(0,to,to,radius,settled,&settled_pen))return 1;
+    for(int k=0;k<3;k++)
+        if(entry[k]!=settled[k]||abs32(entry[k]-(expected[k]-(&s->x)[k]))>12)return 1;
+    return entry_pen!=settled_pen||abs32(entry_pen-256)>32;
+}
+
 int main(void){
     rd_scene_enabled=1;rd_practice=0;rd_traffic_begin(0,1);rd_traffic_active_count=1;
     RdTrafficState*s=rd_traffic_state;s->model=1;s->x=s->z=1000*256;s->y=200*256;
@@ -31,6 +49,17 @@ int main(void){
             a[1]=b[1]=m->bounds[4]*128+8*256;world(s,a,p);world(s,b,q);pen=0;checks++;
             fail+=rd_traffic_contact(0,q,p,4*256,n,&pen)!=0;
         }
+        for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2){
+            fail+=face_pair(s,m,axis,sign);checks++;
+        }
     }
-    printf("%d/%d oriented sweep checks; %d mismatches\n",checks-fail,checks,fail);return fail!=0;
+    // At equal distances from the negative X and positive Y faces, preserve
+    // the original lateral tie ordering. Moving one Q8 unit up selects Y.
+    s->yaw=s->pitch=s->bank=s->sn=0;s->cs=16384;
+    s32 radius=4*256,n[3],pen=0;
+    s32 p[]={s->x+m->bounds[0]*128-radius+256,s->y+m->bounds[4]*128+radius-256,s->z};
+    fail+=!rd_traffic_contact(0,p,p,radius,n,&pen)||n[0]!=-16384||pen!=256;checks++;
+    p[1]++;pen=0;
+    fail+=!rd_traffic_contact(0,p,p,radius,n,&pen)||n[1]!=16384||pen!=255;checks++;
+    printf("%d/%d oriented traffic checks; %d mismatches\n",checks-fail,checks,fail);return fail!=0;
 }

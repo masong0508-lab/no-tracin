@@ -185,10 +185,68 @@ typedef void RdFineGrid;
 #endif
 
 s32 rd_ground_height(s32 slot,s32 x,s32 z){const RdMap *m=rd_maps+slot;return cut(m,cell_of(x,z))?0:m->floor*256;}
+// Return squared Q4 separation; reject out-of-range coordinates before
+// squaring them. All imported edges have |dir|_1 <= 1000, so len <=
+// 1,000,000 and the Q12 numerator fits s32. Its midpoint-relative rounding
+// gives complementary fractions when the endpoints reverse, even at ties.
+static s32 rd_edge_distance2(const s16 *a,const s16 *b,const s16 *origin,
+                             const s32 *q,s32 reach,s32 outer,s32 *delta){
+    s32 dir[3],rel[3],span=0;
+    for(s32 k=0;k<3;k++){
+        dir[k]=b[k]-a[k];rel[k]=q[k]-(a[k]-origin[k])*16;
+        span+=abs32(dir[k]);
+    }
+    if(!span)return reach*reach;
+    if(span<=1000){
+        s32 dot=0,len=0;
+        for(s32 k=0;k<3;k++){dot+=dir[k]*rel[k];len+=dir[k]*dir[k];}
+        // A 1/256 bin on an edge up to 128 units fits one original
+        // half-world-unit coordinate step. Keep the established solver
+        // behavior on these edges and on internal ribbon/structure seams.
+        if(!outer || len<=128*128){
+            s32 phase=dot<=0?0:dot>=len*16?256:dot*16/len;
+            for(s32 k=0;k<3;k++)delta[k]=rel[k]-(dir[k]*phase>>4);
+        }else{
+            s32 phase=0;
+            if(dot>=len*16)phase=4096;
+            else if(dot>0){
+                s32 centered=(dot-len*8)*256;
+                phase=2048+(centered+(centered<0?-len/2:len/2))/len;
+            }
+            for(s32 k=0;k<3;k++)delta[k]=rel[k]-((dir[k]*phase+128)>>8);
+        }
+    }else{
+        // Long edges can exceed the Q12 numerator bound. Round their
+        // projected coordinates directly to Q4, including negative axes.
+        long long dot=0,len=0;
+        for(s32 k=0;k<3;k++){dot+=(long long)dir[k]*rel[k];len+=(long long)dir[k]*dir[k];}
+        for(s32 k=0;k<3;k++){
+            s32 along=0;
+            if(dot>=len*16)along=dir[k]*16;
+            else if(dot>0 && dir[k]){
+                long long num=dir[k]*dot+len/2;
+                if(num<0)num-=len-1; // floor division after adding half
+                along=(s32)(num/len);
+            }
+            delta[k]=rel[k]-along;
+        }
+    }
+    s32 d2=0;
+    for(s32 k=0;k<3;k++){
+        if(abs32(delta[k])>=reach)return reach*reach;
+        d2+=delta[k]*delta[k];
+    }
+    return d2;
+}
 // Contact query does not use route progress, arc position, or nearest centreline.
 static s32 rd_contact_indexed(const RdMap *m,const RdContactAux *aux,const RdFineGrid *fine,const s32 *pos,const s32 *prev,s32 radius,s32 *n,s32 *pen,s32 *driving){
     s32 cell=cell_of(pos[0]>>8,pos[2]>>8),r=(radius+15)>>4;
     s32 best=0x7fffffff,found=0;
+    // The native road importer emits two triangles per pair of source
+    // cross-sections: (a0,b0,b1), then (a0,b1,a1). Only edge zero of the
+    // first and edge one of the second are outer kerbs. Standalone fixtures
+    // and structure meshes do not carry this paired road topology.
+    s32 ribbon=m==rd_maps || m==rd_maps+1 || m==rd_maps+2;
     const s32 pad=(radius+255)/256+2;
     const s32 x0=(rd_min(pos[0],prev[0])>>8)-pad,x1=(rd_max(pos[0],prev[0])>>8)+pad;
     const s32 z0=(rd_min(pos[2],prev[2])>>8)-pad,z1=(rd_max(pos[2],prev[2])>>8)+pad;
@@ -260,11 +318,8 @@ static s32 rd_contact_indexed(const RdMap *m,const RdContactAux *aux,const RdFin
                 s32 best2=(r+16)*(r+16),delta[3]={0,0,0},edge=0;
                 for(s32 j=0;j<3;j++){
                     const s16 *u=t->p+3*j,*v=t->p+3*((j+1)%3);
-                    s32 dir[3],rel[3],dot=0,len=0;
-                    for(s32 k=0;k<3;k++){dir[k]=v[k]-u[k];rel[k]=q[k]-(u[k]-t->p[k])*16;dot+=dir[k]*rel[k];len+=dir[k]*dir[k];}
-                    if(!len)continue;
-                    s32 f=dot<=0?0:dot>=len*16?256:dot*16/len;
-                    s32 ds[3],d2=0;for(s32 k=0;k<3;k++){ds[k]=rel[k]-(dir[k]*f>>4);d2+=ds[k]*ds[k];}
+                    s32 outer=m->cuts && (!ribbon || j==(id&1));
+                    s32 ds[3],d2=rd_edge_distance2(u,v,t->p,q,r+16,outer,ds);
                     if(d2<best2){best2=d2;edge=1;for(s32 k=0;k<3;k++)delta[k]=ds[k];}
                 }
                 if(!edge)continue;
@@ -484,7 +539,7 @@ static void rd_traffic_update(s32 slot,const Car *player){
 void rd_traffic_step(s32 slot,const Car *player){rd_traffic_update(slot,player);}
 // Model-derived yaw-oriented box expanded by the node radius. Sweep the
 // previous-to-current segment against its slabs before falling back to the
-// inherited discrete lateral recovery for an already embedded node.
+// nearest face for an already embedded node.
 // Use precisely the same yaw/pitch/bank basis as the visual model.
 // Flat traffic keeps the old fast integer transform and rounding.
 static void traffic_basis(const RdTrafficState *s, s32 b[3][3]){
@@ -561,6 +616,9 @@ static s32 rd_traffic_contact_mask(s32 slot,const s32 *pos,const s32 *prev,s32 r
             s32 d[4]={q[0]-lo[0],hi[0]-q[0],q[2]-lo[2],hi[2]-q[2]},k=0;
             for(s32 j=1;j<4;j++)if(d[j]<d[k])k=j;
             axis=k<2?0:2;sign=k&1?1:-1;depth=d[k];
+            // Keep the original side/end priority on exact ties.
+            if(q[1]-lo[1]<depth){axis=1;sign=-1;depth=q[1]-lo[1];}
+            if(hi[1]-q[1]<depth){axis=1;sign=1;depth=hi[1]-q[1];}
         }
         if(axis>=0&&depth>*pen){*pen=depth;traffic_normal(basis,axis,sign,n);found=1;}
     }

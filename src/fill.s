@@ -53,6 +53,12 @@ hspan:
     ldr r5,[sp,#40]
     cmp r4,#0
     ble 8f
+    .if \exact
+    @ LR is saved. Zero rotation keeps the color pair, eight swaps its bytes.
+    ldr lr,[sp,#44]
+    cmp lr,#0
+    movne lr,#8
+    .endif
     .if !\fine && !\exact
     mov r9,r5
     mov r10,r5
@@ -94,10 +100,12 @@ hspan:
     strh r9,[r8]
     sub r7,r7,#1
 10:
-    cmp r7,r6
+    @ The remaining endpoints are even and odd. The first pixel is also
+    @ its byte offset in Mode 4; half their difference is length minus one.
+    subs r7,r7,r6
     blt 7f
-    mov r6,r6,asr #1
-    mov r7,r7,asr #1
+    mov r7,r7,lsr #1
+    add r8,r0,r6
     .else
     mov r6,r6,asr #1
     mov r7,r2,asr #13
@@ -109,10 +117,10 @@ hspan:
     movlt r6,#0
     cmp r7,#119
     movgt r7,#119
-    .endif
     subs r7,r7,r6
     blt 7f
     add r8,r0,r6,lsl #1
+    .endif
     cmp r7,#1
     ble 6f
     .if \fine || \exact
@@ -143,9 +151,7 @@ hspan:
     strheq r5,[r8,#2]
 7:
     .if \exact
-    ldr r12,[sp,#44]
-    cmp r12,#0
-    movne r5,r5,ror #8
+    mov r5,r5,ror lr
     .elseif \fine
     mov r5,r5,ror #8
     .endif

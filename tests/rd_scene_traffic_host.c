@@ -29,12 +29,24 @@ int main(void){
         const RdTrafficState *s=rd_traffic_state+i;moved+=(s->x!=old[i][0]||s->z!=old[i][2]);
         s32 p[3]={s->x,s->y+3*256,s->z},n[3],pen=0;
         assert(rd_traffic_contact(0,p,p,7*256,n,&pen)&&pen>0);
-        // A local side/front normal is not horizontal on a bank. Check
-        // its direction against the actual model axes instead of world Y.
-        s32 b[3][3];traffic_basis(s,b);int axis_ok=0;
-        for(int a=0;a<3;a+=2)for(int sign=-1;sign<=1;sign+=2){
-            int same=1;for(int k=0;k<3;k++)same&=n[k]==b[a][k]*sign;axis_ok|=same;
-        }assert(axis_ok);
+        // At this same-position interior probe the world offset is vertical.
+        // Project it into each model axis and compare distances to all six
+        // expanded bounds, preserving side/end tie priority.
+        s32 b[3][3];traffic_basis(s,b);
+        const RdTrafficModel *model=rd_traffic_models+s->model-1;
+        const int axes[]={0,2,1};int expected_axis=0,expected_sign=0;
+        s32 expected_pen=0x7fffffff;
+        for(int j=0;j<3;j++){
+            int a=axes[j];s32 q=(3*256*b[a][1])>>14;
+            for(int sign=-1;sign<=1;sign+=2){
+                s32 bound=model->bounds[a+(sign>0?3:0)]*128+sign*7*256;
+                s32 depth=sign*(bound-q);
+                assert(depth>=0);
+                if(depth<expected_pen){expected_pen=depth;expected_axis=a;expected_sign=sign;}
+            }
+        }
+        assert(pen==expected_pen);
+        for(int k=0;k<3;k++)assert(n[k]==expected_sign*b[expected_axis][k]);
     }
     assert(moved==12&&branch_changes>0);printf("PASS: 12 source reset poses and 144000 actor-ticks, %d branch transitions, maximum single-tick coordinate delta %d world units; 12 actor collision probes\n",branch_changes,max_step);
     for(int slot=1;slot<3;slot++){rd_traffic_begin(slot,1);assert(rd_traffic_active_count==1&&rd_traffic_chase);rd_traffic_begin(slot,0);assert(!rd_traffic_active_count);}

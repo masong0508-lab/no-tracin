@@ -83,6 +83,12 @@ enum {
 
 #define FOCAL  150     // projection scale in pixels
 #define R_FAR_MAX 2400 // longest draw distance anything may ask for (sizes the recip table)
+// The initial side tests use an envelope around the fixed-point projection.
+// At z < 4800 the reciprocal loses less than one Q12 unit, and screen Y
+// can round onto row zero. Widening by 1/32 covers both errors. The four
+// depth units also cover integer interpolation at the near plane.
+static inline s32 r_frustum_bound_depth(s32 z) { return z + (z >> 5) + 4; }
+
 // Draw distance and haze for each place: r_far comes in toward the minimum
 // while frames run long and goes back out toward the maximum when there is
 // room. The haze starts at fog1 and is deep from fog2.

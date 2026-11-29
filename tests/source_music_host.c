@@ -4,6 +4,49 @@
 #include <string.h>
 #include "source_music.c"
 u32 music_host_regs[256],music_host_clock;
+
+static void check_auto_events(void){
+ const s32 time_extend=0x85;
+ const MusicTrack *track=&source_music_tracks[4];
+ music_set_auto(1);
+ music_auto_event(time_extend);
+ assert(active && music_cue(selected)==time_extend);
+ music_host_clock+=track->length*1024u;music_tick();
+ assert(!active);
+
+ music_auto_event(time_extend);
+ assert(active && started==music_host_clock);
+ music_host_clock+=1024u;
+ music_auto_event(time_extend);
+ assert(active && started==music_host_clock);
+ music_host_clock+=track->length*1024u;music_tick();
+ assert(!active);
+
+ music_auto_cue(0x81,1);
+ music_set_mute(1);
+ music_auto_event(time_extend);
+ assert(!active && TIMER==0 && DMA1_CTL==0 && DMA2_CTL==0);
+ music_set_mute(0);
+ assert(!active);
+
+ music_auto_event(time_extend);
+ assert(active);
+ music_auto_event(-1);
+ assert(!active);
+ music_auto_event(time_extend);
+ assert(active);
+ music_auto_event(0);
+ assert(!active);
+
+ music_set_auto(0);music_play(4);
+ u32 manual_start=started;
+ music_host_clock+=1024u;
+ music_auto_event(time_extend);music_auto_event(-1);
+ assert(active && music_cue(selected)==time_extend && started==manual_start);
+ music_stop();
+ puts("PASS automatic one-shot events retrigger the same cue and respect mute, invalid cues and disabled auto mode");
+}
+
 int main(void){
  assert(music_count()==SOURCE_MUSIC_COUNT&&!music_active());
  assert(strcmp(music_name(0),"SELECT BGM")==0);
@@ -37,6 +80,7 @@ int main(void){
  music_auto_cue(0x82,0);assert(!active);music_auto_cue(0x83,1);assert(active&&selected==2);
  music_host_clock+=source_music_tracks[2].length*1024u;music_tick();assert(active&&started==music_host_clock);
  music_auto_cue(0,1);assert(!active);music_set_auto(0);music_play(4);music_auto_cue(0x81,1);assert(active&&selected==4);music_stop();
+ check_auto_events();
 #ifdef SOURCE_MENU_ARCADE_LOOP
  assert(music_count()==32);
  assert(strcmp(music_name(30),"COURSE SELECT")==0&&strcmp(music_name(31),"COURSE SELECT")==0);
