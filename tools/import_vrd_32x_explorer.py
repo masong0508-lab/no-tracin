@@ -29,6 +29,7 @@ try:
     from tools.vrd32x_exact_bsp import mode_polygon_bounds, audit_mode_group_identity, tile_priority_faces
     from tools.vrd32x_layered_course import layered_main_cycle
     from tools.vrd32x_course_identity import verify_course_identity, COURSE_NAMES
+    from tools.vrd32x_contact import contact_header
     from tools.vrd32x_native_routes import original_source_route
     from tools.vrd32x_visual_terrain import terrain_from_source, ribbon_overdraw_skip
     from tools.vrd32x_render_candidates import raster_road_candidates
@@ -41,6 +42,7 @@ except ModuleNotFoundError:
     from vrd32x_exact_bsp import mode_polygon_bounds, audit_mode_group_identity, tile_priority_faces
     from vrd32x_layered_course import layered_main_cycle
     from vrd32x_course_identity import verify_course_identity, COURSE_NAMES
+    from vrd32x_contact import contact_header
     from vrd32x_native_routes import original_source_route
     from vrd32x_visual_terrain import terrain_from_source, ribbon_overdraw_skip
     from vrd32x_render_candidates import raster_road_candidates
@@ -153,6 +155,13 @@ def c_array(ctype,name,items,n=16):
     parts.append('};');return '\n'.join(parts)
 
 
+def packed_height(raw, minimum):
+    """Keep the source plane's 1/32-unit precision in the existing u16 tile."""
+    if raw is None:
+        return 65535
+    return max(8*HEIGHT_DIV, min(800*HEIGHT_DIV, raw-minimum+12*HEIGHT_DIV))
+
+
 def exact_collision_tris(road, raw_minimum):
     """Prioritized source 68000 collision triangles, not Sega SH-2 visuals.
 
@@ -216,6 +225,7 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
     data=['// PRIVATE GENERATED source-ROM-derived road height tiles. Do NOT commit.',
           '// Source SHA256 '+ROM_SHA256,
           '// Heights are calibrated for study play, not original 32X units.',
+          f'#define VRD_HEIGHT_SCALE {HEIGHT_DIV}',
           f'#define VRD_SAMPLE_SHIFT {int(math.log2(PIXEL_WORLD))}',
           f'#define VRD_TILE_SHIFT {int(math.log2(ROAD_SUBDIV))}',
           f'#define VRD_TILE_AREA {ROAD_SUBDIV*ROAD_SUBDIV}']
@@ -281,6 +291,9 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
             raw_valid.extend(h for h in bridge_samples if h is not None)
         if not raw_valid: raise ValueError('source 32X main road is empty')
         minimum=min(raw_valid)
+        data.append(contact_header(surface, f'vrd_contact_{slot}', minimum))
+        if bridge_surface is not None:
+            data.append(contact_header(bridge_surface, 'vrd_contact_bridge', minimum))
         # Core correction: the owner cartridge contains a distinct ordered
         # source 68000 X/Z COORDINATE LOOP for each actual named course.
         # Its source scene $898A04 first pointer reaches these points.
@@ -343,7 +356,7 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
             for row in range(ROAD_SUBDIV):
                 for col in range(ROAD_SUBDIV):
                     h=samples[(cy*ROAD_SUBDIV+row)*SIDE+(cx*ROAD_SUBDIV+col)]
-                    sub.append(65535 if h is None else max(8,min(800,int((h-minimum)/HEIGHT_DIV)+12)))
+                    sub.append(packed_height(h, minimum))
             if all(h==65535 for h in sub):chunkmap.append(0)
             else:
                 active.append(cell);chunkmap.append(len(active));tiles+=sub
@@ -356,8 +369,7 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                 for row in range(ROAD_SUBDIV):
                     for col in range(ROAD_SUBDIV):
                         h=bridge_samples[(cy*ROAD_SUBDIV+row)*SIDE+(cx*ROAD_SUBDIV+col)]
-                        sub.append(65535 if h is None else
-                                   max(8,min(800,int((h-minimum)/HEIGHT_DIV)+12)))
+                        sub.append(packed_height(h, minimum))
                 if all(h==65535 for h in sub): alt_lookup.append(0)
                 else:
                     alt_active.append(cell);alt_lookup.append(len(alt_active));alt_tiling+=sub
@@ -394,7 +406,9 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                                road_tile_count=len(active),valid_sample_pixels=int(mask.sum()),
                                native_collision_triangle_count=len(exact_tris) if exact_mesh else None,
                                sample_subdivision=ROAD_SUBDIV,
-                               collision_sample_pitch_gba=PIXEL_WORLD,
+                               collision_sample_pitch_gba=1,
+                               render_sample_pitch_gba=PIXEL_WORLD,
+                               first_match_source_contact_planes=True,
                                preview_sampled_road_bounds_gba=list(bounds),
                                preview_is_source_mask_not_skeleton=True,
                                preview_is_exact_rom_bsp=True,
@@ -426,6 +440,9 @@ def write_pack(source:bytes,output:Path, *, exact_mesh=False):
                     '{ '+', '.join(map(str, b))+' }' for b in road_bounds) +
                 chr(10) + '};')
     data.append('#define VRD_NATIVE_SCENE 1')
+    data.append('#define VRD_EXACT_CONTACTS 1')
+    data.append('static const VrdContactMap *const vrd_contact_maps[5] = { '+
+                ', '.join(f'&vrd_contact_{slot}' for slot in range(5))+' };')
     data.append('#define VRD_ROM_RIBBON_MESH 1')
     data.append('static const VrdRoadRibbon *const vrd_native_ribbon_quads[5] = {'+
                 ', '.join(ribbon_names)+' };')
@@ -470,7 +487,7 @@ def main():
     p.add_argument('--out-dir',type=Path,required=True)
     p.add_argument('--exact-mesh',action='store_true',help='private source BSP collision triangles for close GBA detail')
     p.add_argument('--samples-per-cell',type=int,choices=(8,16),default=8,
-                   help='Private ROM sampling density; 16 doubles linear collision precision')
+                   help='Road-rendering samples per tile axis; collision uses every GBA coordinate')
     a=p.parse_args()
     global SIDE, ROAD_SUBDIV, PIXEL_WORLD
     ROAD_SUBDIV=a.samples_per_cell

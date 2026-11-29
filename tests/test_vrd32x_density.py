@@ -5,9 +5,12 @@ Test the real production C height/surface/ground plane on a 16-sample tile,
 plus the correct independent eight-course menu compile-time indices.
 """
 from pathlib import Path
-import os, shlex, shutil, subprocess, tempfile, unittest
+import os, shlex, shutil, subprocess, sys, tempfile, unittest
+from types import SimpleNamespace
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.export_vrd_32x_surface_mesh import grid_samples
 
 
 class Original32xDensityTests(unittest.TestCase):
@@ -20,12 +23,21 @@ class Original32xDensityTests(unittest.TestCase):
             header=(ROOT/"src/gba.h").read_text()
             self.assertEqual(header.count('target("arm"), '),1)
             (d/"gba_host.h").write_text(header.replace('target("arm"), ',''))
-            samples=[10+3*x+4*z for z in range(16) for x in range(16)]
+            class SlopedTile:
+                grid, background = [1], 0
+
+                def sample_local(self, row, col, x, z):
+                    # Source coordinates are twice the GBA world coordinates.
+                    return SimpleNamespace(height=10*32+3+3*(x-16)+4*(z-16))
+
+            side, raster = grid_samples(SlopedTile(), 16)
+            samples = [raster[z*side+x] for z in range(16) for x in range(16)]
             (d/"vrd32x_study_data.h").write_text(
                 '// SYNTHETIC test, NEVER original donor content.\n'
                 '#define VRD_SAMPLE_SHIFT 4\n'
                 '#define VRD_TILE_SHIFT 4\n'
                 '#define VRD_TILE_AREA 256\n'
+                '#define VRD_HEIGHT_SCALE 32\n'
                 'static const u16 cell[4096] = {[0]=1};\n'
                 'static const u16 h[256] = {'+','.join(map(str,samples))+'};\n'
                 'static const u16 *const vrd_study_lookups[5]={cell,cell,cell,cell,cell};\n'
@@ -46,16 +58,15 @@ int main(void) {
   assert(TRACK_SET_VRD==1 && track_set_count(TRACK_SET_VRD)==5);
   g_track=g_tracks+TRACK_VRD_FIRST+4;
   assert(vrd32x_study_slot()==4);
-  assert(vrd32x_study_height(0,0,0)==10*256);
-  assert(vrd32x_study_height(0,16,0)==13*256);
-  assert(vrd32x_study_height(0,0,16)==14*256);
-  assert(vrd32x_study_height(0,112,96)==55*256);
-  assert(vrd32x_study_height(0,120,96)==55*256+3*128);
-  assert(vrd32x_study_height(0,120,104)==55*256+7*128);
+  assert(vrd32x_study_height(0,0,0)==10*256+24);
+  // grid_samples() measures this plane at (8+16*col, 8+16*row).
+  for (int z=8; z<=248; z++)
+    for (int x=8; x<=248; x++)
+      assert(vrd32x_study_height(0,x,z)==10*256+24+(3*(x-8)+4*(z-8))*16);
   assert(vrd32x_study_surface(0,255,64)==SURF_ROAD);
   assert(vrd32x_study_surface(0,256,64)==SURF_GRASS);
   assert(vrd32x_study_ground_plane(0,96,96,8,&h,&gx,&gz));
-  assert(h==52*256 && gx==48 && gz==64);
+  assert(h==52*256-7*128+24 && gx==48 && gz==64);
   assert(!vrd32x_study_ground_plane(0,240,96,8,&h,&gx,&gz));
   assert(h==0 && gx==0 && gz==0);
   assert(vrd32x_study_height(0,-1,64)==0);

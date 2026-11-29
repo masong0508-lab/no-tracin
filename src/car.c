@@ -204,7 +204,7 @@ static s32 at_loop(const Car *c, s32 z0, s32 nx, s32 nz, s32 vlong)
 // This is an original approximation, not Atari's TMS34010 physics program.
 // Input/output velocities are Q8 per simulation step; no new allocations.
 static s32 classic_ground_dynamics(Car *c, u16 keys, s32 *vlong, s32 *vlat,
-                                   s32 gravity_lat, s32 engine, s32 x, s32 z)
+                                   s32 gravity_lat, s32 engine, s32 circuit_grass)
 {
     const s32 hard = car_physics_profile == CAR_PHYS_HARD_STYLE;
     s32 speed = iabs(*vlong);
@@ -233,7 +233,7 @@ static s32 classic_ground_dynamics(Car *c, u16 keys, s32 *vlong, s32 *vlat,
     traction -= iabs(engine) / 5;
     if (c->boost) traction -= 4;
     if (keys & KEY_L) traction = tn.hand_grip * (hard ? 2 : 3) / 3;
-    if (g_track && world_surface(x, z) == SURF_GRASS)
+    if (circuit_grass)
         traction = (traction * 5) / 8;
     if (!c->load) c->load = 256;
     s32 effective_load = c->load;
@@ -307,14 +307,16 @@ static void ground_step(Car *c, u16 keys)
     if (c->boost) along += tn.nitro;        // nitro
     along -= (((vlong * drag_v(vlong)) >> 13) * tn.drag) >> 16;   // air drag
     along -= (vlong * tn.drag_lin) >> 18;   // rolling resistance
-    if (g_track && world_surface(ux, uz) == SURF_GRASS)
+    // Circuit drag and tyre grip use the same contact before the car moves.
+    s32 circuit_grass = g_track && world_surface(ux, uz) == SURF_GRASS;
+    if (circuit_grass)
         along -= vlong >> 6;                // grass off the circuit slows you right down
     vlong += along;
 
     s32 yaw;
     if (car_physics_profile == CAR_PHYS_HARD_STYLE ||
         car_physics_profile == CAR_PHYS_RACE_STYLE) {
-        yaw = classic_ground_dynamics(c, keys, &vlong, &vlat, alat, engine, ux, uz);
+        yaw = classic_ground_dynamics(c, keys, &vlong, &vlat, alat, engine, circuit_grass);
     } else {
     // Tyres cancel sideways motion up to their grip; beyond that the car slides.
     // Grip shrinks when the tyres are also braking or driving hard (so trail
@@ -324,7 +326,8 @@ static void ground_step(Car *c, u16 keys)
     s32 grip = hand ? HAND_GRIP : GRIP;
     s32 lon = iabs(engine) + (c->boost ? 8 : 0);
     if (!hand) grip -= lon / 3;
-    if (world_surface(ux, uz) == SURF_GRASS) grip = (grip * 5) >> 3;
+    if (circuit_grass || (!g_track && world_surface(ux, uz) == SURF_GRASS))
+        grip = (grip * 5) >> 3;
     if (c->load == 0) c->load = 256;
     s32 tload = c->load;
     if (tn.downforce) {

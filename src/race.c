@@ -236,7 +236,7 @@ void race_begin(s32 track, s32 mode, Car *player)
     track_point(d, lat, &x, &z, &y, &h, &hint);
 #ifdef WITH_VRD_32X_TRACKS
     if (track>=TRACK_VRD_FIRST)
-        vrd32x_study_set_height_reference(y*256);
+        vrd32x_study_set_height_reference(y);
 #endif
     car_reset(player, x, z, h);
     g->progress = d;

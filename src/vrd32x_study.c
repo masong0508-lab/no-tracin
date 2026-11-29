@@ -12,6 +12,13 @@ typedef struct { s16 x,y,z,ux,uz; u8 kind,size; } VrdScenery;
 // the old per-frame ribbon path. Kept in ROM, not a new framebuffer.
 typedef struct { s16 xyz[12], mx,mz; u16 reach; u8 shade,short_mark; } VrdRoadRibbon;
 typedef struct { s16 mx,mz; u16 reach; } VrdRoadGroup;
+typedef struct { s16 ax, az, constant; u16 shift; } VrdContactPlane;
+typedef struct {
+    const u16 *lookup, *first, *blocks, *rows;
+    const u8 *pixels;
+    const VrdContactPlane *planes;
+    s32 minimum;
+} VrdContactMap;
 #include "vrd32x_study_data.h"  // privately generated, ignored by Git
 
 s32 vrd32x_study_slot(void)
@@ -33,126 +40,201 @@ s32 vrd32x_study_slot(void)
 #define VRD_SAMPLE_PITCH (1 << VRD_SAMPLE_SHIFT)
 #define VRD_TILE_SIZE (1 << VRD_TILE_SHIFT)
 #define VRD_TILE_MASK (VRD_TILE_SIZE - 1)
+#ifndef VRD_HEIGHT_SCALE
+#define VRD_HEIGHT_SCALE 1  // Earlier packs store whole GBA world units.
+#endif
+#define VRD_HEIGHT_TO_Q8 (256 / VRD_HEIGHT_SCALE)
 static s32 native_reference_height;
 void vrd32x_study_set_height_reference(s32 world_height_q8)
 {
     native_reference_height=world_height_q8;
 }
 
-static s32 normal_sample(s32 slot,s32 x,s32 z)
+typedef struct {
+    const u16 *lookup, *heights;
+} RoadLayer;
+
+static RoadLayer normal_layer(s32 slot)
 {
-    if ((u32)slot >= TRACK_VRD_COUNT || (u32)x >= 16384 || (u32)z >= 16384)
-        return -1;
-    u32 sx=(u32)x>>VRD_SAMPLE_SHIFT, sz=(u32)z>>VRD_SAMPLE_SHIFT;
-    u32 tile=(sz>>VRD_TILE_SHIFT)*64+(sx>>VRD_TILE_SHIFT);
-    u32 id=vrd_study_lookups[slot][tile];
-    if (!id) return -1;
-    u16 height=vrd_study_heights[slot][(id-1)*VRD_TILE_AREA+
-              (sz&VRD_TILE_MASK)*VRD_TILE_SIZE+(sx&VRD_TILE_MASK)];
-    return height==65535 ? -1 : height;
+    return (RoadLayer){vrd_study_lookups[slot], vrd_study_heights[slot]};
 }
 
-// The supported US cartridge has a SECOND, native 68000 BSP road mode
-// at normal mode 3: the elevated Highland bridge. Its geometry overlaps
-// the lower circuit at identical (x,z), but the two source height planes
-// differ significantly. Both are preserved in the PRIVATE generated ROM.
-#ifdef VRD_HAS_NATIVE_OVERPASS
-static s32 overpass_sample(s32 x,s32 z)
+static s32 layer_sample(RoadLayer layer, s32 x, s32 z)
 {
-    if((u32)x>=16384 || (u32)z>=16384) return -1;
-    u32 sx=(u32)x>>VRD_SAMPLE_SHIFT,sz=(u32)z>>VRD_SAMPLE_SHIFT;
-    u32 tile=(sz>>VRD_TILE_SHIFT)*64+(sx>>VRD_TILE_SHIFT);
-    u32 id=vrd_native_overpass_lookup[tile];
-    if(!id)return -1;
-    u16 h=vrd_native_overpass_heights[(id-1)*VRD_TILE_AREA+
-        (sz&VRD_TILE_MASK)*VRD_TILE_SIZE+(sx&VRD_TILE_MASK)];
-    return h==65535?-1:h;
+    if ((u32)x >= 16384 || (u32)z >= 16384) return -1;
+    u32 sx = (u32)x >> VRD_SAMPLE_SHIFT, sz = (u32)z >> VRD_SAMPLE_SHIFT;
+    u32 tile = (sz >> VRD_TILE_SHIFT) * 64 + (sx >> VRD_TILE_SHIFT);
+    u32 id = layer.lookup[tile];
+    if (!id) return -1;
+    u16 h = layer.heights[(id-1)*VRD_TILE_AREA +
+                          (sz & VRD_TILE_MASK)*VRD_TILE_SIZE + (sx & VRD_TILE_MASK)];
+    return h == 65535 ? -1 : h;
+}
+
+#ifdef VRD_HAS_NATIVE_OVERPASS
+static const RoadLayer bridge_layer = {vrd_native_overpass_lookup, vrd_native_overpass_heights};
+
+static u32 reference_distance(s32 h, s32 reference)
+{
+    if (h >= reference) return (u32)h - (u32)reference;
+    return (u32)reference - (u32)h;
+}
+
+// Both inputs are Q8. On an exact tie keep the normal road.
+static s32 prefer_bridge(s32 normal, s32 bridge, s32 reference)
+{
+    return bridge >= 0 && (normal < 0 || reference_distance(bridge, reference) < reference_distance(normal, reference));
 }
 #endif
+
+static s32 render_height(s32 packed)
+{
+    return packed < 0 ? -1 : packed / VRD_HEIGHT_SCALE;
+}
 
 static s32 sample(s32 slot,s32 x,s32 z)
 {
-    s32 lower=normal_sample(slot,x,z);
+    if ((u32)slot >= TRACK_VRD_COUNT) return -1;
+    s32 normal = layer_sample(normal_layer(slot), x, z);
 #ifdef VRD_HAS_NATIVE_OVERPASS
-    if(slot==3){
-        s32 upper=overpass_sample(x,z);
-        if(upper<0) return lower;
-        if(lower<0) return upper;
-        // Native-source layer choice is based on true previous car height,
-        // not arbitrary 2D route projection. Crossings cannot magically
-        // raise an underpass driver to the overpass (or vice versa).
-        s32 du=upper*256-native_reference_height;
-        s32 dl=lower*256-native_reference_height;
-        if(du<0)du=-du;
-        if(dl<0)dl=-dl;
-        return du<dl?upper:lower;
+    if (slot == 3) {
+        s32 bridge = layer_sample(bridge_layer, x, z);
+        if (prefer_bridge(normal*VRD_HEIGHT_TO_Q8, bridge*VRD_HEIGHT_TO_Q8, native_reference_height)) return render_height(bridge);
     }
 #endif
-    return lower;
+    return render_height(normal);
 }
 
-// Taking the nearest sample for each wheel can create stair steps on
-// long inclines (16 units in high-detail builds; 32 in legacy builds). Blend
-// height *within a fully supported four-sample patch*. If any required
-// sample belongs to unsupported/off-road space, use the last known road
-// sample rather than inventing a bridge across that gap. Q8 output, no heap
-// and no extra tables. Exact sample vertices retain their raw height.
-static s32 smooth_height(s32 slot,s32 x,s32 z)
+#ifdef VRD_EXACT_CONTACTS
+typedef const VrdContactMap *ContactLayer;
+#define normal_contact_layer(slot) (vrd_contact_maps[slot])
+#define bridge_contact_layer (&vrd_contact_bridge)
+
+// A uniform 16x16 block selects its source plane immediately. Only mixed
+// blocks consult their row table and only mixed rows need a per-pixel ID.
+IWRAM_CODE static const VrdContactPlane *contact_plane(ContactLayer map, s32 x, s32 z)
 {
-    s32 a=sample(slot,x,z);
-    if(a<0) return -1;
-    s32 fx=x&(VRD_SAMPLE_PITCH-1),fz=z&(VRD_SAMPLE_PITCH-1);
-    if(!fx && !fz) return a*256;
-    s32 b=a,c=a,d=a;
-    if(fx) {
-        b=sample(slot,x+VRD_SAMPLE_PITCH,z);
-        if(b<0) return a*256;
+    if ((u32)x >= 16384 || (u32)z >= 16384) return 0;
+    u32 tile = map->lookup[(z>>8)*64+(x>>8)];
+    if (!tile) return 0;
+    u32 block = ((z & 255)>>4)*16 + ((x & 255)>>4);
+    u32 code = map->blocks[(tile-1)*256+block];
+    if (code >= 128) {
+        code = map->rows[(code-128)*16+(z & 15)];
+        if (code >= 128) code = map->pixels[(code-128)*16+(x & 15)];
     }
-    if(fz) {
-        c=sample(slot,x,z+VRD_SAMPLE_PITCH);
-        if(c<0) return a*256;
+    return code ? &map->planes[map->first[tile-1]+code-1] : 0;
+}
+
+IWRAM_CODE static s32 layer_height(ContactLayer map, s32 x, s32 z)
+{
+    const VrdContactPlane *p = contact_plane(map,x,z);
+    if (!p) return -1;
+    // The 68000 doubles each local native coordinate before MULS. One GBA
+    // step is two native steps. All products fit s32 on this domain.
+    s32 raw = (p->ax*((x & 255)*4) + p->az*((z & 255)*4) + 32*p->constant) >> p->shift;
+    s32 q8 = (raw-map->minimum)*(256/32) + 12*256;
+    return q8 < 8*256 ? 8*256 : q8 > 800*256 ? 800*256 : q8;
+}
+
+static inline s32 layer_supported(ContactLayer layer, s32 x, s32 z)
+{
+    return contact_plane(layer,x,z) != 0;
+}
+#else
+typedef RoadLayer ContactLayer;
+#define normal_contact_layer normal_layer
+#define bridge_contact_layer bridge_layer
+
+static inline s32 layer_supported(ContactLayer layer, s32 x, s32 z)
+{
+    return layer_sample(layer,x,z) >= 0;
+}
+
+// Older generated packs only carry samples. grid_samples() takes one
+// measurement at each cell center. Interpolate
+// toward the adjacent centers on the same deck. At a mask edge retain the
+// containing cell's measured height. An unsupported containing cell stays empty.
+static s32 layer_height(ContactLayer layer, s32 x, s32 z)
+{
+    s32 a = layer_sample(layer, x, z);
+    if (a < 0) return -1;
+    s32 fx = (x & (VRD_SAMPLE_PITCH-1)) - VRD_SAMPLE_PITCH/2;
+    s32 fz = (z & (VRD_SAMPLE_PITCH-1)) - VRD_SAMPLE_PITCH/2;
+    if (!fx && !fz) return a*VRD_HEIGHT_TO_Q8;
+    s32 nx = x + (fx < 0 ? -VRD_SAMPLE_PITCH : VRD_SAMPLE_PITCH);
+    s32 nz = z + (fz < 0 ? -VRD_SAMPLE_PITCH : VRD_SAMPLE_PITCH);
+    if (fx < 0) fx = -fx;
+    if (fz < 0) fz = -fz;
+    s32 b = fx ? layer_sample(layer, nx, z) : a;
+    s32 c = fz ? layer_sample(layer, x, nz) : a;
+    if (b < 0 || c < 0) return a*VRD_HEIGHT_TO_Q8;
+    s32 d = fx && fz ? layer_sample(layer, nx, nz) : c;
+    if (d < 0) return a*VRD_HEIGHT_TO_Q8;
+    s32 h0 = a*VRD_SAMPLE_PITCH + (b-a)*fx;
+    s32 h1 = c*VRD_SAMPLE_PITCH + (d-c)*fx;
+    return (h0*(VRD_SAMPLE_PITCH-fz) + h1*fz) / ((VRD_SAMPLE_PITCH*VRD_SAMPLE_PITCH)/VRD_HEIGHT_TO_Q8);
+}
+#endif
+
+static s32 contact_height(s32 slot, s32 x, s32 z, s32 reference, ContactLayer *layer)
+{
+    if ((u32)slot >= TRACK_VRD_COUNT) return -1;
+    *layer = normal_contact_layer(slot);
+    s32 normal = layer_height(*layer, x, z);
+#ifdef VRD_HAS_NATIVE_OVERPASS
+    if (slot == 3) {
+        s32 bridge = layer_height(bridge_contact_layer, x, z);
+        if (prefer_bridge(normal, bridge, reference)) {
+            *layer = bridge_contact_layer;
+            return bridge;
+        }
     }
-    if(fx && fz) {
-        d=sample(slot,x+VRD_SAMPLE_PITCH,z+VRD_SAMPLE_PITCH);
-        if(d<0) return a*256;
-    }else if(fx) d=b;
-    else d=c;
-    // Raw samples are 8..800. All intermediates fit signed 32-bit.
-    s32 h0=a*VRD_SAMPLE_PITCH+(b-a)*fx;
-    s32 h1=c*VRD_SAMPLE_PITCH+(d-c)*fx;
-    // Q8 exactly. PITCH is 16 or 32, so denominator is 1 or 4.
-    return (h0*(VRD_SAMPLE_PITCH-fz)+h1*fz) /
-           ((VRD_SAMPLE_PITCH*VRD_SAMPLE_PITCH)/256);
+#endif
+    return normal;
+}
+
+s32 vrd32x_study_height_at_reference(s32 slot,s32 x,s32 z,s32 reference)
+{
+    ContactLayer layer;
+    s32 h = contact_height(slot, x, z, reference, &layer);
+    return h < 0 ? 0 : h;
 }
 
 s32 vrd32x_study_height(s32 slot,s32 x,s32 z)
 {
-    s32 h=smooth_height(slot,x,z);
-    return h<0 ? 0 : h;
+    return vrd32x_study_height_at_reference(slot,x,z,native_reference_height);
 }
 
 s32 vrd32x_study_surface(s32 slot,s32 x,s32 z)
 {
+#ifdef VRD_EXACT_CONTACTS
+    if ((u32)slot >= TRACK_VRD_COUNT) return SURF_GRASS;
+    if (layer_supported(normal_contact_layer(slot),x,z)) return SURF_ROAD;
+#ifdef VRD_HAS_NATIVE_OVERPASS
+    if (slot == 3 && layer_supported(bridge_contact_layer,x,z)) return SURF_ROAD;
+#endif
+    return SURF_GRASS;
+#else
     return sample(slot,x,z) >= 0 ? SURF_ROAD : SURF_GRASS;
+#endif
 }
 
 s32 vrd32x_study_ground_plane(s32 slot,s32 x,s32 z,s32 r,s32 *h,s32 *gx,s32 *gz)
 {
-    // A normal plane is valid only if the car footprint stays on the
-    // authenticated road. At cliff edges, fall back to point contacts.
-    *h=*gx=*gz=0;
-    if(r<0 || sample(slot,x,z)<0 || sample(slot,x-r,z)<0 ||
-       sample(slot,x+r,z)<0 || sample(slot,x,z-r)<0 ||
-       sample(slot,x,z+r)<0) return 0;
-    // Central differences of the *same smoothed surface* used by the car.
-    // Using the raw-nearest value for the center but a different plane for
-    // its wheels caused pops and unintended velocity impulses on slopes.
-    s32 x0=smooth_height(slot,x-32,z),x1=smooth_height(slot,x+32,z);
-    s32 z0=smooth_height(slot,x,z-32),z1=smooth_height(slot,x,z+32);
-    if(x0<0||x1<0||z0<0||z1<0) return 0;
-    *h=smooth_height(slot,x,z);
-    *gx=(x1-x0)/64; // Q8 rise per world unit, same convention as track.c
-    *gz=(z1-z0)/64;
+    *h = *gx = *gz = 0;
+    if ((u32)r >= 16384) return 0;
+    ContactLayer layer;
+    s32 center = contact_height(slot, x, z, native_reference_height, &layer);
+    if (center < 0 || !layer_supported(layer,x-r,z) || !layer_supported(layer,x+r,z) ||
+        !layer_supported(layer,x,z-r) || !layer_supported(layer,x,z+r)) return 0;
+    // All four gradient probes must belong to the center contact's deck.
+    s32 x0 = layer_height(layer,x-32,z), x1 = layer_height(layer,x+32,z);
+    s32 z0 = layer_height(layer,x,z-32), z1 = layer_height(layer,x,z+32);
+    if (x0 < 0 || x1 < 0 || z0 < 0 || z1 < 0) return 0;
+    *h = center;
+    *gx = (x1-x0)/64;
+    *gz = (z1-z0)/64;
     return 1;
 }
 
@@ -394,13 +476,13 @@ void vrd32x_study_draw(s32 slot,s32 focus_x,s32 focus_z,s32 frame)
         for(s32 iz=0;iz<8 && bridge_faces<24 && exact_faces<180;iz++)
             for(s32 ix=0;ix<8 && bridge_faces<24 && exact_faces<180;ix++){
                 s32 x=start_x+ix*64,z=start_z+iz*64;
-                s32 top[4]={overpass_sample(x,z),
-                            overpass_sample(x,z+64),
-                            overpass_sample(x+64,z+64),
-                            overpass_sample(x+64,z)};
+                s32 top[4]={render_height(layer_sample(bridge_layer,x,z)),
+                            render_height(layer_sample(bridge_layer,x,z+64)),
+                            render_height(layer_sample(bridge_layer,x+64,z+64)),
+                            render_height(layer_sample(bridge_layer,x+64,z))};
                 if(top[0]<0 || top[1]<0 || top[2]<0 || top[3]<0)
                     continue;
-                s32 bottom=normal_sample(slot,x+32,z+32);
+                s32 bottom=render_height(layer_sample(normal_layer(slot),x+32,z+32));
                 if(bottom<0)continue; // bridge-only road rendered normally
                 s32 up=(top[0]+top[1]+top[2]+top[3])/4;
                 if(up<=bottom+12 ||
@@ -539,11 +621,11 @@ void vrd32x_study_map(volatile u16 *page,s32 slot,s32 x0,s32 y0,s32 w,s32 h,u8 c
         for(s32 px=x0;px<x0+w;px++){
             if((u32)px>=SCREEN_W)continue;
             s32 x=minx+(px-ox)*scale/256;
-            if(sample(slot,x,z)>=0 ||
-               sample(slot,x-probe,z-probe)>=0 ||
-               sample(slot,x+probe,z-probe)>=0 ||
-               sample(slot,x-probe,z+probe)>=0 ||
-               sample(slot,x+probe,z+probe)>=0)
+            if(vrd32x_study_surface(slot,x,z)==SURF_ROAD ||
+               vrd32x_study_surface(slot,x-probe,z-probe)==SURF_ROAD ||
+               vrd32x_study_surface(slot,x+probe,z-probe)==SURF_ROAD ||
+               vrd32x_study_surface(slot,x-probe,z+probe)==SURF_ROAD ||
+               vrd32x_study_surface(slot,x+probe,z+probe)==SURF_ROAD)
                 map_pixel(page,px,py,color);
         }
     }

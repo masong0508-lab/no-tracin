@@ -71,24 +71,27 @@ int main(void) {
     assert(vrd32x_study_slot() == 0);
     g_track = g_tracks + TRACK_VRD_FIRST + 4;
     assert(vrd32x_study_slot() == 4);
-    assert(vrd32x_study_height(0,96,96) == 31*256);
-    // Bilinear Q8 road height, including half-grid positions. The mask
-    // remains discrete: no blended bridge into an unsupported neighboring cell.
-    assert(vrd32x_study_height(0,112,96) == (31*256 + 3*128));
-    assert(vrd32x_study_height(0,96,112) == (31*256 + 4*128));
-    assert(vrd32x_study_height(0,112,112) == (31*256 + 7*128));
-    assert(vrd32x_study_height(0,239,96) == 43*256);
+    // Source samples are at (16+32*col, 16+32*row). Check every integer
+    // position between centers against the analytic plane, including seams.
+    for (int z=16; z<=240; z++)
+        for (int x=16; x<=240; x++)
+            assert(vrd32x_study_height(0,x,z)==10*256+(3*(x-16)+4*(z-16))*8);
+    assert(vrd32x_study_height(0,255,112) == 43*256);
     assert(vrd32x_study_height(0,256,96) == 0);
     assert(vrd32x_study_surface(0,255,96) == SURF_ROAD);
     assert(vrd32x_study_surface(0,256,96) == SURF_GRASS);
     // Negative grades are safe too; no unsigned wrap or truncated Q8.
-    assert(vrd32x_study_height(1,112,112) == (90*256 - 49*128));
+    assert(vrd32x_study_height(1,128,128) == (90*256 - 49*128));
+    // The containing cell is unsupported even though neighboring cells
+    // have height. At the supported side of the edge keep its own sample.
+    assert(vrd32x_study_height(2,127,127) == 0);
+    assert(vrd32x_study_height(2,128,112) == 34*256);
     assert(vrd32x_study_surface(0,96,96) == SURF_ROAD);
-    assert(vrd32x_study_ground_plane(0,96,96,8,&h,&gx,&gz));
-    assert(h == 31*256 && gx == 24 && gz == 32);
     assert(vrd32x_study_ground_plane(0,112,112,8,&h,&gx,&gz));
+    assert(h == 31*256 && gx == 24 && gz == 32);
+    assert(vrd32x_study_ground_plane(0,128,128,8,&h,&gx,&gz));
     assert(h == 31*256 + 7*128 && gx == 24 && gz == 32);
-    assert(vrd32x_study_ground_plane(1,112,112,8,&h,&gx,&gz));
+    assert(vrd32x_study_ground_plane(1,128,128,8,&h,&gx,&gz));
     assert(h == 90*256 - 49*128 && gx == -24 && gz == -32);
     assert(!vrd32x_study_ground_plane(0,239,96,8,&h,&gx,&gz));
     assert(h == 0 && gx == 0 && gz == 0);

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <string.h>
 
 #define KEY_A 1
 #define KEY_B 2
@@ -78,13 +79,15 @@ static void status(const char *phase, uint32_t frame_addr, uint32_t race_addr)
 int main(int argc, char **argv)
 {
     if (argc != 5 && argc != 7 && argc != 10 && argc != 12) {
-        fprintf(stderr, "usage: %s game.gba g_frames_hex g_race_hex screenshots_dir\n", argv[0]);
+        fprintf(stderr, "usage: %s game.gba g_frames_hex g_race_hex screenshots_dir "
+                "[0|1|2|32x-only course [handling options_hex model_hex [motion motion_hex]]]\n", argv[0]);
         return 2;
     }
     uint32_t frame_addr = strtoul(argv[2], NULL, 16);
     uint32_t race_addr = strtoul(argv[3], NULL, 16);
     if (!frame_addr || !race_addr) return 2;
-    int original = argc >= 7 ? atoi(argv[5]) : 0;
+    int standalone_32x = argc >= 7 && strcmp(argv[5], "32x-only") == 0;
+    int original = standalone_32x ? 1 : argc >= 7 ? atoi(argv[5]) : 0;
     int course_index = argc >= 7 ? atoi(argv[6]) : 0;
     int physics = argc >= 10 ? atoi(argv[7]) : -1;
     uint32_t options_addr = argc >= 10 ? strtoul(argv[8], NULL, 16) : 0;
@@ -93,10 +96,10 @@ int main(int argc, char **argv)
     uint32_t motion_addr = argc == 12 ? strtoul(argv[11], NULL, 16) : 0;
     if (physics >= 0 && (physics >= 4 || !options_addr || !model_addr)) return 2;
     if (motion >= 0 && (motion >= 2 || !options_addr || !motion_addr)) return 2;
-    // The optional Deluxe study set has FIVE slots after the two old
-    // three-course sets. Preserve 0/1 command-line modes for older builds.
+    // Deluxe follows the three custom tracks in the standalone build,
+    // or the six custom and Genesis tracks in the combined build.
     if (original < 0 || original > 2 || course_index < 0 ||
-        course_index >= (original == 2 ? 5 : 3)) return 2;
+        course_index >= (standalone_32x || original == 2 ? 5 : 3)) return 2;
     struct mLogger logger = {.log = on_log, .filter = NULL};
     mLogSetDefaultLogger(&logger);
     core = mCoreFind(argv[1]);
@@ -186,6 +189,9 @@ int main(int argc, char **argv)
     run(760, KEY_A);
     unsigned after_draw = read32(frame_addr);
     shot(argv[4], "driving"); status("driving", frame_addr, race_addr);
+    printf("{\"phase\":\"drive_window\",\"video_frames\":760,\"draws\":%u,"
+           "\"start_progress\":%d,\"end_progress\":%d}\n",
+           after_draw - before_draw, before_progress, (int32_t)read32(race_addr + 12));
 
     if (after_draw <= before_draw + 20 || errors) {
         fprintf(stderr, "draw stall or emulator error: %u->%u, errors %d\n",

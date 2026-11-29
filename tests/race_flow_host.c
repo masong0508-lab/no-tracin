@@ -24,7 +24,8 @@ const TrackDef *g_track;
 #ifdef WITH_VRD_32X_TRACKS
 // Route fixture has no private generated original source height data.
 s32 vrd32x_study_slot(void){return -1;}
-void vrd32x_study_set_height_reference(s32 h){(void)h;}
+static s32 spawn_height, height_reference;
+void vrd32x_study_set_height_reference(s32 h){height_reference=h;}
 #endif
 s16 track_pitch[256];
 #ifdef WITH_VR_ORIGINAL_TRACKS
@@ -62,8 +63,17 @@ void track_point(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint
     d %= 10000;
     if (d < 0) d += 10000;
     *x = 5000 + lat; *z = 4000 + d; *y = *heading = *hint = 0;
+#ifdef WITH_VRD_32X_TRACKS
+    *y = spawn_height;
+#endif
 }
-s32 world_height(s32 x, s32 z) { (void)x; (void)z; return 0; }
+s32 world_height(s32 x, s32 z) {
+    (void)x; (void)z;
+#ifdef WITH_VRD_32X_TRACKS
+    if (spawn_height) return height_reference < 112*256 ? spawn_height : 152*256;
+#endif
+    return 0;
+}
 s32 world_surface(s32 x, s32 z) { (void)x; (void)z; return SURF_ROAD; }
 s32 world_in_water(s32 x, s32 z) { (void)x; (void)z; return 0; }
 s32 world_collide(s32 x, s32 z, s32 radius, s32 *nx, s32 *nz)
@@ -443,6 +453,12 @@ static void original_branch_recovery(void)
 #ifdef WITH_VRD_32X_TRACKS
 static void study_free_drive(void)
 {
+    Car staged;
+    g_track = &g_tracks[TRACK_VRD_FIRST+3];
+    spawn_height = 72*256+64;
+    race_begin(TRACK_VRD_FIRST+3, RACE_FREE, &staged);
+    assert(staged.y == spawn_height);
+    spawn_height = 0;
     Car car = reset_case(TRACK_VRD_FIRST, RACE_FREE, 9990);
     road_covered = 1;
     car.mode = CAR_GROUND;

@@ -348,7 +348,7 @@ void track_point(s32 d, s32 lat, s32 *x, s32 *z, s32 *y, s32 *heading, s32 *hint
     *y = (p->y * 256) + (((q->y - p->y) * f) >> 8);
 #ifdef WITH_VRD_32X_TRACKS
     s32 study = vrd32x_study_slot();
-    if(study>=0) *y = vrd32x_study_height(study,*x,*z);
+    if(study>=0) *y = vrd32x_study_height_at_reference(study,*x,*z,*y);
 #endif
 #ifdef WITH_VR_ORIGINAL_TRACKS
     s32 original = original_course();
