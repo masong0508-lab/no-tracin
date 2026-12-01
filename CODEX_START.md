@@ -4,6 +4,8 @@ The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. T
 
 ## Balanced Settle experiment — December 1, 2026
 
+Read `docs/SETTLE_FRAME_CONSERVATION_20261201.md` for the measured prior synthetic driving matrix and the separately selectable mode-2 candidate. Preserve mode 0 as the default. Compare all three variants before changing a release.
+
 Read `docs/SETTLE_BOUNDED_ARITHMETIC_20261201.md` for the latest candidate arithmetic and synthetic chassis matrix. The wide reference and the prior diagnostic remain part of the test suite. Do not equate synthetic endpoint results with private map measurements.
 
 Read `docs/BALANCED_SETTLE_EXPERIMENT_20261201.md`. The default builds still use the Driving Balance solver. The candidate is enabled only by an explicit experimental build command and must use a fresh, separately named output directory. Do not substitute it for the latest playable ROMs or relax private validation gates.

@@ -1686,6 +1686,54 @@ static inline s32 settle_odd_round32(s32 value, unsigned bits)
     return value < 0 ? -q : q;
 }
 
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+static inline void settle_add_velocity(Node *n, s32 axis, s32 amount)
+{
+    if (axis == 0) n->px -= amount;
+    else if (axis == 1) n->py -= amount;
+    else n->pz -= amount;
+}
+
+/* Settling is an internal damping operation. Restore the pre-settle sum
+ * of the sixteen equal-mass frame velocities, without moving positions
+ * or changing the contact impulses that produced those velocities.
+ * This does not assert conservation of angular momentum or energy.
+ * Residuals are spread over paired nodes. The resettable step counter
+ * rotates the starting pair and alternates the side of a lone quantum.
+ * A complete 16-phase cycle distributes each remainder equally. */
+static void settle_restore_frame_sum(const s32 residual[3], s32 last)
+{
+    const u32 phase = (u32)step_n & 15u;
+    for (s32 axis = 0; axis < 3; ++axis) {
+        if (!residual[axis]) continue;
+        const s32 uniform = residual[axis] / NF;
+        const s32 rem = residual[axis] % NF;
+        const s32 sign = rem < 0 ? -1 : 1;
+        const s32 count = rem < 0 ? -rem : rem;
+        if (uniform)
+            for (s32 i = 0; i < NF; ++i)
+                settle_add_velocity(&nd[i], axis, uniform);
+        for (s32 i = 0; i < count / 2; ++i) {
+            u32 pair = ((phase >> 1) + 3u * (u32)i) & 7u;
+            settle_add_velocity(&nd[pair * 2], axis, sign);
+            settle_add_velocity(&nd[pair * 2 + 1], axis, sign);
+        }
+        if (count & 1) {
+            u32 pair = ((phase >> 1) + 3u * (u32)(count / 2)) & 7u;
+            // Roof pair 14/15 is in reversed left/right order.
+            u32 side = (phase & 1u) ^ (pair == 7);
+            settle_add_velocity(&nd[pair * 2 + side], axis, sign);
+        }
+        // Attached wing tips follow the mean translation correction,
+        // but are not part of the sixteen-node centroid calculation.
+        s32 wing = uniform + (count >= NF / 2 ? sign : 0);
+        if (wing)
+            for (s32 i = NF; i < last; ++i)
+                settle_add_velocity(&nd[i], axis, wing);
+    }
+}
+#endif
+
 static int settle_deluxe_balanced(s32 full)
 {
     const s32 *a[3] = { prev_r, prev_u, prev_f };
@@ -1720,6 +1768,11 @@ static int settle_deluxe_balanced(s32 full)
             if (i < NF) mv[k] += p[k] - old[k];
         }
     }
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+    // |sum before| <= 16*32768; |sum after| <= 16*819200.
+    // Their difference, the uniform correction and histories fit s32.
+    s32 residual[3] = {mv[0], mv[1], mv[2]};
+#endif
     s32 w[3], narrow_rotation = 1;
     for (s32 k = 0; k < 3; ++k) {
         s32 j1 = k == 2 ? 0 : k + 1, j2 = k == 0 ? 2 : k - 1;
@@ -1765,8 +1818,15 @@ static int settle_deluxe_balanced(s32 full)
                 v[k] += step;
             }
         }
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+        if (i < NF)
+            for (s32 k = 0; k < 3; ++k) residual[k] -= v[k];
+#endif
         n->px = n->x - v[0]; n->py = n->y - v[1]; n->pz = n->z - v[2];
     }
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+    settle_restore_frame_sum(residual, last);
+#endif
     return 1;
 }
 #endif

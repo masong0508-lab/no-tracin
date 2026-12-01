@@ -8,6 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include exact Git source identity, private inputs, hashes, reproducible commands and honest verification limits.
 
 ## Read first
+- `docs/SETTLE_FRAME_CONSERVATION_20261201.md` records the previous measured synthetic results and the new separate frame-velocity-conservation experiment. Neither opt-in solver is yet a playable-release change.
 - `docs/SETTLE_BOUNDED_ARITHMETIC_20261201.md` records the experimental solver's exact narrow arithmetic and extended synthetic driving evaluation; normal ROMs are unchanged.
 - `docs/BALANCED_SETTLE_EXPERIMENT_20261201.md` describes an opt-in candidate, not a release. Do not enable it for normal builds until full private validation. `docs/SETTLE_ROUNDING_DIAGNOSTIC_20261201.md` records the preceding defect witness.
 - `docs/DRIVING_BALANCE_20261130.md` records the latest steering/tyre and automatic shift refinement, including neutral-drift tradeoffs.

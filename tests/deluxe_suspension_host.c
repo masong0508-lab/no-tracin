@@ -408,12 +408,16 @@ static void balanced_settle_equivalence(void)
 {
     settle_fixture(0);
     unsigned narrow_a = 0, wide_a = 0, narrow_r = 0, wide_r = 0;
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+    unsigned residual_axes = 0, odd_residuals = 0;
+#endif
     for (unsigned case_id = 0; case_id < 4096; ++case_id) {
         s32 *old_axes[3] = {prev_r, prev_u, prev_f};
         s32 *new_axes[3] = {ax_r, ax_u, ax_f};
         const s32 limit = case_id & 1 ? 32768 : 16384;
         const s32 full = (case_id >> 1) & 1;
         wing_off = (case_id >> 2) & 1;
+        step_n = case_id & 15;
         const s32 last = wing_off ? NF : NB;
         int normal = 1;
         for (s32 j = 0; j < 3; ++j)
@@ -490,12 +494,91 @@ static void balanced_settle_equivalence(void)
             n->px=prev[0];n->py=prev[1];n->pz=prev[2];
         }
         assert(settle_deluxe_balanced(full));
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+        // The independent wide oracle above is the pre-correction target.
+        // Check the exact frame sum and the smallest uniform integer
+        // adjustment needed to recover it, without reusing production code.
+        assert(!memcmp(nd + last, expected + last, (NN-last)*sizeof(Node)));
+        for (s32 i = 0; i < last; ++i)
+            assert(nd[i].x == expected[i].x && nd[i].y == expected[i].y &&
+                   nd[i].z == expected[i].z);
+        for (s32 k = 0; k < 3; ++k) {
+            long long actual_sum = 0, predicted_sum = 0;
+            for (s32 i = 0; i < NF; ++i) {
+                const Node *p = &expected[i], *q = &nd[i];
+                const s32 pos[3] = {p->x,p->y,p->z};
+                const s32 pre[3] = {p->px,p->py,p->pz};
+                const s32 post[3] = {q->px,q->py,q->pz};
+                predicted_sum += (long long)pos[k] - pre[k];
+                actual_sum += (long long)pos[k] - post[k];
+            }
+            assert(actual_sum == sum_v[k]);
+            long long residual = sum_v[k] - predicted_sum;
+            s32 uniform = (s32)(residual / NF);
+            s32 rem = (s32)(residual % NF), sign = rem < 0 ? -1 : 1;
+            s32 count = iabs(rem), extras = 0, split_pairs = 0, pair_extra = 0;
+            if (residual) ++residual_axes;
+            if (count & 1) ++odd_residuals;
+            for (s32 i = 0; i < last; ++i) {
+                const Node *p = &expected[i], *q = &nd[i];
+                const s32 pre[3] = {p->px,p->py,p->pz};
+                const s32 post[3] = {q->px,q->py,q->pz};
+                s32 adjustment = pre[k] - post[k];
+                if (i < NF) {
+                    s32 extra = adjustment != uniform;
+                    assert(adjustment == uniform || (count && adjustment == uniform + sign));
+                    extras += extra;
+                    if (i & 1) split_pairs += pair_extra != extra;
+                    else pair_extra = extra;
+                } else {
+                    assert(adjustment == wide_reference_round(residual, NF));
+                }
+            }
+            assert(extras == count && split_pairs == (count & 1));
+        }
+#else
         assert(!memcmp(nd, expected, sizeof nd));
+#endif
     }
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+    assert(residual_axes && odd_residuals);
+    printf("PASS exact frame velocity sums across 4096 reference cases; residual axes=%u odd=%u\n",
+           residual_axes,odd_residuals);
+#endif
     assert(narrow_a && wide_a && narrow_r && wide_r);
     printf("PASS 4096 wide-reference frames: axes narrow=%u wide=%u; rotation narrow=%u wide=%u\n",
            narrow_a,wide_a,narrow_r,wide_r);
 }
+
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+/* An exact phase-cycle check with small translations. Every node receives
+ * the same total correction over 16 phases, and both signs are exercised. */
+static void balanced_settle_conservation(void)
+{
+    for (s32 sum = -31; sum <= 31; ++sum) {
+        s32 correction_total[NF] = {0};
+        s32 predicted = fixture_round(sum,NF);
+        for (s32 phase = 0; phase < 16; ++phase) {
+            settle_fixture(0);
+            nd[0].px -= sum;
+            step_n = phase;
+            settle(1);
+            s32 observed = 0;
+            for (s32 i = 0; i < NF; ++i) {
+                s32 v = nd[i].x - nd[i].px;
+                observed += v;
+                correction_total[i] += v - predicted;
+                assert(nd[i].y == nd[i].py && nd[i].z == nd[i].pz);
+            }
+            assert(observed == sum);
+            assert(nd[NF].x == 54321 && nd[NF].px == 12345);
+        }
+        for (s32 i = 0; i < NF; ++i)
+            assert(correction_total[i] == sum - NF * predicted);
+    }
+    puts("PASS 1008 signed translation/phase fixtures with unbiased remainder allocation");
+}
+#endif
 
 static void balanced_settle_scope(void)
 {
@@ -544,7 +627,7 @@ static void settle_drive_matrix(void)
         for (unsigned terrain = 0; terrain < sizeof grades/sizeof grades[0]; ++terrain)
             for (unsigned turn = 0; turn < sizeof dirs/sizeof dirs[0]; ++turn)
                 for (s32 bumps = 0; bumps < 2; ++bumps) {
-                    Car expected;
+                    Car expected, expected_accel, accel;
                     s32 stats[4] = {0,0,0,0};
                     gx = grades[terrain][0]; gz = grades[terrain][1];
                     ledge = 0; road_is_supported = 1;
@@ -565,6 +648,7 @@ static void settle_drive_matrix(void)
                             }
                             if (stress) ++stressed;
                             sb_step(&car, keys);
+                            if (tick == 199) accel = car;
                             grounded += car.mode == CAR_GROUND;
                             hits += car.hit != 0;
                             if (wheels_off > detached) detached = wheels_off;
@@ -575,9 +659,11 @@ static void settle_drive_matrix(void)
                         }
                         if (!repeat) {
                             expected = car;
+                            expected_accel = accel;
                             stats[0]=grounded;stats[1]=hits;stats[2]=detached;stats[3]=stressed;
                         } else {
                             assert(!memcmp(&expected,&car,sizeof car));
+                            assert(!memcmp(&expected_accel,&accel,sizeof accel));
                             assert(stats[0]==grounded && stats[1]==hits &&
                                    stats[2]==detached && stats[3]==stressed);
                         }
@@ -586,6 +672,10 @@ static void settle_drive_matrix(void)
                            profile,terrain,turn,bumps,car.x-FIXTURE_X*256,
                            car.z-FIXTURE_Z*256,(s16)car.heading,car.steer,
                            stats[0],stats[1],stats[2],stats[3]);
+                    printf("THROTTLE %d %u %u %d %d %d %d %d %d %d\n",
+                           profile,terrain,turn,bumps,accel.x-FIXTURE_X*256,
+                           accel.z-FIXTURE_Z*256,(s16)accel.heading,
+                           accel.vx,accel.vz,accel.steer);
                 }
 }
 
@@ -614,6 +704,9 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "settle_full") == 0) balanced_settle_full();
     else if (strcmp(argv[1], "settle_scope") == 0) balanced_settle_scope();
     else if (strcmp(argv[1], "settle_equivalence") == 0) balanced_settle_equivalence();
+#ifdef WITH_VRD_SETTLE_CONSERVE_FRAME
+    else if (strcmp(argv[1], "settle_conservation") == 0) balanced_settle_conservation();
+#endif
 #endif
     else abort();
     return 0;

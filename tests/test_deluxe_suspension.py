@@ -70,10 +70,16 @@ class DeluxeSuspensionTests(unittest.TestCase):
                 if line.startswith("DRIVE ")]
         self.assertEqual(len(rows), 120)
         self.assertEqual(len({row[:4] for row in rows}), 120)
-        # Keep all endpoints in CI for comparison, including any worsening.
+        throttle = [tuple(map(int, line.split()[1:])) for line in result.stdout.splitlines()
+                    if line.startswith("THROTTLE ")]
+        self.assertEqual(len(throttle), 120)
+        self.assertEqual({row[:4] for row in throttle}, {row[:4] for row in rows})
+        # Keep both acceleration and post-braking endpoints, including worsening.
         print("\n" + self.__class__.__name__ + " chassis matrix:")
         for row in rows:
             print("DRIVE", *row)
+        for row in throttle:
+            print("THROTTLE", *row)
 
 
 class BalancedDeluxeSuspensionTests(DeluxeSuspensionTests):
@@ -92,6 +98,22 @@ class BalancedDeluxeSuspensionTests(DeluxeSuspensionTests):
 
     def test_narrow_and_wide_paths_match_independent_reference(self):
         self.run_case("settle_equivalence")
+
+
+class ConservativeDeluxeSuspensionTests(DeluxeSuspensionTests):
+    extra_flags = ("-DWITH_VRD_BALANCED_SETTLE", "-DWITH_VRD_SETTLE_CONSERVE_FRAME")
+
+    def test_partial_settle_converges_without_directional_bias(self):
+        self.run_case("settle_partial")
+
+    def test_experimental_scope_and_atomic_fallback(self):
+        self.run_case("settle_scope")
+
+    def test_frame_sum_and_reference_adjustment(self):
+        self.run_case("settle_equivalence")
+
+    def test_remainder_is_fair_over_complete_phase_cycle(self):
+        self.run_case("settle_conservation")
 
 
 if __name__ == "__main__":
