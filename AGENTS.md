@@ -8,6 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include exact Git source identity, private inputs, hashes, reproducible commands and honest verification limits.
 
 ## Read first
+- `docs/BALANCED_SETTLE_EXPERIMENT_20261201.md` describes an opt-in candidate, not a release. Do not enable it for normal builds until full private validation. `docs/SETTLE_ROUNDING_DIAGNOSTIC_20261201.md` records the preceding defect witness.
 - `docs/DRIVING_BALANCE_20261130.md` records the latest steering/tyre and automatic shift refinement, including neutral-drift tradeoffs.
 - `docs/NATIVE_PROJECTION_20261130.md` records the native projection optimization, RAW flight checks and remaining performance/steering limits.
 - `CODEX_START.md` is the current workspace/runbook; `docs/CONTACT_FIDELITY_20261129.md` records the latest native Deluxe suspension and exact Airborne landing pass, following `docs/PERFORMANCE_REFINEMENT_20261129.md` and `docs/ACCURACY_REFINEMENT_20261128.md`. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.

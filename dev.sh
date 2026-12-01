@@ -12,7 +12,7 @@ export RACE_DRIVIN_ROM="$RD_ROM"
 export VR_ROM="$ROOT/Donors/Virtua_Racing_Genesis_USA.md"
 export COURSE_VGM_DIR="$ROOT/Donors"
 # Keep legacy fixture environments from inheriting build-only switches.
-unset AIRBORNE_PREVIEW SOURCE_MUSIC
+unset AIRBORNE_PREVIEW SOURCE_MUSIC NT_EXPERIMENT_BALANCED_SETTLE
 need() { for tool in "$@"; do command -v "$tool" >/dev/null || { echo "Missing $tool. See CODEX_START.md" >&2; exit 2; }; done; }
 verify() {
   need python3

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeluxeSuspensionTests(unittest.TestCase):
+    extra_flags = ()
     @classmethod
     def setUpClass(cls):
         compiler = shlex.split(os.environ.get("HOST_CC", "cc"))
@@ -27,7 +28,7 @@ class DeluxeSuspensionTests(unittest.TestCase):
             *compiler, "-std=c99", "-O2", "-ffunction-sections", "-fdata-sections",
             "-Wno-pointer-to-int-cast", "-DWITH_VRD_32X_TRACKS", "-DWITH_VRD_SH2_SCENE",
             "-DWITH_VRD_SH2_VEHICLES", "-DWITH_VRD_RACE_GARAGE", "-DWITH_VRD_NATIVE_SCALE",
-            "-DWITH_VRD_STUNT_GARAGE",
+            "-DWITH_VRD_STUNT_GARAGE", *cls.extra_flags,
             "-include", str(header), "-I", str(src), "-Wl,--gc-sections",
             str(ROOT / "tests" / "deluxe_suspension_host.c"),
             *(str(src / name) for name in ("car.c", "render.c", "tune.c")), "-o", str(cls.exe),
@@ -60,6 +61,21 @@ class DeluxeSuspensionTests(unittest.TestCase):
 
     def test_reset_replays_the_same_input_and_wheel_loads(self):
         self.run_case("replay")
+
+
+class BalancedDeluxeSuspensionTests(DeluxeSuspensionTests):
+    # Re-run every original grade, contact, load and replay regression
+    # with the actual candidate compiled into the native Deluxe path.
+    extra_flags = ("-DWITH_VRD_BALANCED_SETTLE",)
+
+    def test_partial_settle_converges_without_directional_bias(self):
+        self.run_case("settle_partial")
+
+    def test_full_settle_rounds_mirrored_angular_and_linear_motion(self):
+        self.run_case("settle_full")
+
+    def test_experimental_scope_and_atomic_fallback(self):
+        self.run_case("settle_scope")
 
 
 if __name__ == "__main__":

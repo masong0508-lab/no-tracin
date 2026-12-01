@@ -2,6 +2,10 @@
 
 The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md`, `docs/CONTACT_FIDELITY_20261129.md`, `docs/PERFORMANCE_REFINEMENT_20261129.md`, `docs/ACCURACY_REFINEMENT_20261128.md` and the earlier `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
 
+## Balanced Settle experiment — December 1, 2026
+
+Read `docs/BALANCED_SETTLE_EXPERIMENT_20261201.md`. The default builds still use the Driving Balance solver. The candidate is enabled only by an explicit experimental build command and must use a fresh, separately named output directory. Do not substitute it for the latest playable ROMs or relax private validation gates.
+
 ## Driving Balance continuation — November 30, 2026
 
 Read `docs/DRIVING_BALANCE_20261130.md`. The latest complete private handoff is `NoTracin_DrivingBalance_Recovery_2026-11-30.zip`; it contains the preceding Native Projection recovery intact, the current source snapshot, both cartridges and matching linked files, evidence and a restore helper. Run the helper with a new destination, then read AGENTS.md and verify the inputs. Current source history belongs to GitHub main; use its exact recorded commit. Keep the previous archives. The ordinary automatic gearbox's shift/RPM corrections and adapted Deluxe steering response are separate from the untouched native donor arithmetic. The current standard custom-course ROM should be built from source or downloaded from exact-head CI; the historical root binary is not the full game.

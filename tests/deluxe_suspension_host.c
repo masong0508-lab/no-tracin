@@ -272,6 +272,155 @@ static void mirrored_tyre_stop(void)
     assert(tyre_lateral_stop(-1, 1) == 0);
 }
 
+#if defined(WITH_VRD_BALANCED_SETTLE)
+/* Tests through the production settle dispatcher, not a duplicate solver. */
+static void settle_fixture(s32 speed)
+{
+    reset_car();
+    memset(nd, 0, sizeof nd);
+    memset(cen, 0, sizeof cen);
+    memset(ax_r, 0, sizeof ax_r);
+    memset(ax_u, 0, sizeof ax_u);
+    memset(ax_f, 0, sizeof ax_f);
+    ax_r[0] = ax_u[1] = ax_f[2] = 16384;
+    memcpy(prev_r, ax_r, sizeof prev_r);
+    memcpy(prev_u, ax_u, sizeof prev_u);
+    memcpy(prev_f, ax_f, sizeof prev_f);
+    wing_off = 1;
+    for (s32 i = 0; i < NF; ++i) {
+        s32 sign = (i & 1) ? -1 : 1;
+        nd[i].x = sign * 4096;
+        nd[i].y = sign * -1024;
+        nd[i].z = sign * 256;
+        nd[i].px = nd[i].x - sign * speed;
+        nd[i].py = nd[i].y + sign * speed;
+        nd[i].pz = nd[i].z - sign * speed;
+    }
+    // Detached wing histories must stay untouched.
+    nd[NF].x = 54321; nd[NF].px = 12345;
+    nd[NF+1].y = -54321; nd[NF+1].py = -12345;
+}
+static void assert_velocity(const Node *n, s32 x, s32 y, s32 z)
+{
+    assert(n->x - n->px == x);
+    assert(n->y - n->py == y);
+    assert(n->z - n->pz == z);
+}
+static void assert_pair_motion(s32 speed)
+{
+    for (s32 i = 0; i < NF; ++i) {
+        s32 sign = (i & 1) ? -1 : 1;
+        assert(nd[i].x == sign * 4096 && nd[i].y == sign * -1024 && nd[i].z == sign * 256);
+        assert_velocity(&nd[i], sign * speed, -sign * speed, sign * speed);
+    }
+    assert(nd[NF].x == 54321 && nd[NF].px == 12345);
+    assert(nd[NF+1].y == -54321 && nd[NF+1].py == -12345);
+}
+static void balanced_settle_partial(void)
+{
+    s32 maximum_ticks = 0;
+    for (s32 speed = 1; speed <= 6000; ++speed) {
+        settle_fixture(speed);
+        s32 residual = speed, ticks = 0;
+        while (residual && ticks < 64) {
+            s32 step = residual / 4;
+            residual -= step ? step : 1;
+            settle(0);
+            assert_pair_motion(residual);
+            ++ticks;
+        }
+        assert(!residual && ticks <= 31);
+        if (ticks > maximum_ticks) maximum_ticks = ticks;
+        settle(0);
+        assert_pair_motion(0);
+        settle_fixture(speed);
+        settle(1);
+        assert_pair_motion(0);
+    }
+    assert(maximum_ticks == 31);
+    puts("PASS 6000 mirrored damping magnitudes, exact convergence and detached wing isolation");
+}
+// Independent division/remainder oracle; no production rounding helper.
+static s32 fixture_round(s32 n, s32 denominator)
+{
+    s32 q = n / denominator, rem = n % denominator;
+    if (rem >= denominator / 2) ++q;
+    if (rem <= -denominator / 2) --q;
+    return q;
+}
+static void balanced_settle_full(void)
+{
+    // Three opposite synthetic angular inputs around each coordinate axis.
+    // Their two nonzero basis cross terms sum to sine * 32768, hence
+    // the correct rounded angular velocity is exactly sine in Q14.
+    for (s32 axis = 0; axis < 3; ++axis)
+        for (s32 sine = -128; sine <= 128; ++sine) {
+            settle_fixture(0);
+            s32 *axes[3] = {ax_r, ax_u, ax_f};
+            s32 j1 = (axis + 1) % 3, j2 = (axis + 2) % 3;
+            axes[j1][j2] = sine; axes[j2][j1] = -sine;
+            settle(1);
+            for (s32 i = 0; i < NF; ++i) {
+                s32 r[3] = {nd[i].x, nd[i].y, nd[i].z}, want[3] = {0,0,0};
+                want[j1] = fixture_round(-sine * r[j2], 16384);
+                want[j2] = fixture_round(sine * r[j1], 16384);
+                assert_velocity(&nd[i], want[0], want[1], want[2]);
+            }
+        }
+    // Mean translation on all axes: sixteen equal-mass frame nodes.
+    for (s32 sum = -64; sum <= 64; ++sum) {
+        settle_fixture(0);
+        nd[0].px -= sum; nd[0].py += sum; nd[0].pz -= sum;
+        settle(1);
+        s32 expected = fixture_round(sum, NF);
+        for (s32 i = 0; i < NF; ++i)
+            assert_velocity(&nd[i], expected, -expected, expected);
+    }
+    // Attached wings follow the same rounded full translation.
+    settle_fixture(0);
+    wing_off = 0;
+    nd[NF] = nd[NF+1] = (Node){256,512,1024,256,512,1024};
+    nd[0].px -= 24;
+    settle(1);
+    assert_velocity(&nd[NF], 2, 0, 0);
+    assert_velocity(&nd[NF+1], 2, 0, 0);
+    puts("PASS 771 angular and 129 translation fixtures; attached wing translation");
+}
+static void balanced_settle_scope(void)
+{
+    // Other chassis must retain the old partial solver even in a build
+    // containing the experimental code.
+    settle_fixture(1);
+    vrd_rig_kind = -1;
+    settle(0);
+    assert_velocity(&nd[0], 0, -1, 0);
+    assert_velocity(&nd[1], -1, 0, -1);
+
+    // Reject an out-of-envelope late node without modifying earlier ones.
+    settle_fixture(1);
+    nd[NF-1].x = 2147483647;
+    nd[NF-1].px = -2147483647 - 1;
+    Node before[NN];
+    memcpy(before, nd, sizeof nd);
+    assert(!settle_deluxe_balanced(0));
+    assert(!memcmp(before, nd, sizeof nd));
+    settle_fixture(1);
+    ax_f[2] = 32769;
+    memcpy(before, nd, sizeof nd);
+    assert(!settle_deluxe_balanced(1));
+    assert(!memcmp(before, nd, sizeof nd));
+
+    // A benign but oversized lever arm also takes the legacy dispatcher.
+    settle_fixture(1);
+    nd[0].x = 40000; nd[0].px = 39999;
+    settle(0);
+    assert_velocity(&nd[0], 0, -1, 0);
+    assert_velocity(&nd[1], -1, 0, -1);
+    puts("PASS opt-in scope and no-write fallback");
+}
+#endif
+
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -291,6 +440,11 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "slopes") == 0) signed_slopes();
     else if (strcmp(argv[1], "replay") == 0) replay();
     else if (strcmp(argv[1], "tyre") == 0) mirrored_tyre_stop();
+#if defined(WITH_VRD_BALANCED_SETTLE)
+    else if (strcmp(argv[1], "settle_partial") == 0) balanced_settle_partial();
+    else if (strcmp(argv[1], "settle_full") == 0) balanced_settle_full();
+    else if (strcmp(argv[1], "settle_scope") == 0) balanced_settle_scope();
+#endif
     else abort();
     return 0;
 }

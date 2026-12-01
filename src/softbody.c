@@ -1664,12 +1664,95 @@ static void recover(Car *c)
     frame();
 }
 
+#if defined(WITH_VRD_NATIVE_SCALE) && defined(WITH_VRD_BALANCED_SETTLE)
+// Experimental Deluxe-only settling. Do not enable in a release until the
+// complete private cartridge/handling matrix is verified. Round magnitudes
+// to nearest (half away from zero), not negative fractions toward -infinity.
+// Caller bounds below keep all inputs far from signed 64-bit extrema.
+static inline s32 settle_odd_round(long long value, unsigned bits)
+{
+    long long mag = value < 0 ? -value : value;
+    s32 q = (s32)((mag + (1LL << (bits - 1))) >> bits);
+    return value < 0 ? -q : q;
+}
+
+static int settle_deluxe_balanced(s32 full)
+{
+    const s32 *a[3] = { prev_r, prev_u, prev_f };
+    const s32 *b[3] = { ax_r, ax_u, ax_f };
+    const s32 last = wing_off ? NF : NB;
+    // Validate the entire attached frame before writing any history.
+    // This also keeps the new wide products and final narrowing bounded.
+    // Fall back to the established solver outside the candidate envelope.
+    for (s32 j = 0; j < 3; ++j)
+        for (s32 k = 0; k < 3; ++k)
+            if (a[j][k] < -32768 || a[j][k] > 32768 ||
+                b[j][k] < -32768 || b[j][k] > 32768)
+                return 0;
+    s32 mv[3] = {0, 0, 0};
+    for (s32 i = 0; i < last; ++i) {
+        const Node *n = &nd[i];
+        const s32 p[3] = {n->x, n->y, n->z};
+        const s32 old[3] = {n->px, n->py, n->pz};
+        for (s32 k = 0; k < 3; ++k) {
+            long long r = (long long)p[k] - cen[k];
+            long long v = (long long)p[k] - old[k];
+            if (p[k] < -(1 << 29) || p[k] > (1 << 29) ||
+                r < -32768 || r > 32768 || v < -32768 || v > 32768)
+                return 0;
+            if (i < NF) mv[k] += (s32)v;
+        }
+    }
+    s32 w[3];
+    for (s32 k = 0; k < 3; ++k) {
+        s32 j1 = (k + 1) % 3, j2 = (k + 2) % 3;
+        long long sum = 0;
+        for (s32 j = 0; j < 3; ++j)
+            sum += (long long)a[j][j1] * b[j][j2] -
+                   (long long)a[j][j2] * b[j][j1];
+        // Round the sum once, instead of three separately rounded terms.
+        w[k] = settle_odd_round(sum, 15);
+        mv[k] = settle_odd_round(mv[k], 4);
+    }
+    // |w| <= 196608, |r| <= 32768: the cross products need wide
+    // intermediates. Rounded targets are bounded by 819200 Q8.
+    for (s32 i = 0; i < last; ++i) {
+        Node *n = &nd[i];
+        s32 r[3] = {n->x - cen[0], n->y - cen[1], n->z - cen[2]};
+        s32 v[3] = {n->x - n->px, n->y - n->py, n->z - n->pz};
+        for (s32 k = 0; k < 3; ++k) {
+            s32 j1 = (k + 1) % 3, j2 = (k + 2) % 3;
+            s32 want = mv[k] + settle_odd_round(
+                (long long)w[j1] * r[j2] - (long long)w[j2] * r[j1], 14);
+            if (full) v[k] = want;
+            else {
+                // A signed quarter step, with a one-quantum minimum,
+                // cannot overshoot or get stuck on a small residual.
+                s32 delta = want - v[k], step = delta / 4;
+                if (!step && delta) step = (delta > 0) - (delta < 0);
+                v[k] += step;
+            }
+        }
+        n->px = n->x - v[0]; n->py = n->y - v[1]; n->pz = n->z - v[2];
+    }
+    return 1;
+}
+#endif
+
 // Damps the frame's shaking: each node's motion is drawn toward moving with
 // the car as one piece (all the way when nothing is pushing on it, a
 // quarter of the way while it takes a knock). Without this the frame
 // would ring like a bell after every bump.
 static void settle(s32 full)
 {
+#if defined(WITH_VRD_NATIVE_SCALE) && defined(WITH_VRD_BALANCED_SETTLE)
+    if (vrd_rig_kind >= 0
+#ifdef WITH_RD_SOURCE
+        && rd_active < 0
+#endif
+        && settle_deluxe_balanced(full))
+        return;
+#endif
     // The car's turn this step, from how its axes moved (Q14 radians).
     s32 w[3] = { 0, 0, 0 };
     const s32 *a[3] = { prev_r, prev_u, prev_f }, *b[3] = { ax_r, ax_u, ax_f };
