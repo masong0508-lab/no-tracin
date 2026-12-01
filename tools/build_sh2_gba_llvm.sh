@@ -23,7 +23,14 @@ case "$EXPERIMENT" in
     fi
     ROM_NAME=NoTracin_Experimental_ConservativeSettle.gba
     ;;
-  *) echo 'NT_EXPERIMENT_BALANCED_SETTLE must be 0, 1 or 2' >&2; exit 2 ;;
+  3)
+    if [[ $# -lt 2 || $(basename "$OUT") != experiment-mirror-frame-* || -e "$OUT" || -L "$OUT" ]]; then
+      echo 'Mirror-frame settling requires a fresh directory named experiment-mirror-frame-*.' >&2
+      exit 2
+    fi
+    ROM_NAME=NoTracin_Experimental_MirrorFrame.gba
+    ;;
+  *) echo 'NT_EXPERIMENT_BALANCED_SETTLE must be 0, 1, 2 or 3' >&2; exit 2 ;;
 esac
 export SOURCE_MUSIC=${SOURCE_MUSIC:-1}
 python3 tools/verify_release.py --data "$DATA"
@@ -39,6 +46,8 @@ if [[ $EXPERIMENT != 0 ]]; then
   FLAGS+=(-DWITH_VRD_BALANCED_SETTLE)
   if [[ $EXPERIMENT == 2 ]]; then
     FLAGS+=(-DWITH_VRD_SETTLE_CONSERVE_FRAME)
+  elif [[ $EXPERIMENT == 3 ]]; then
+    FLAGS+=(-DWITH_VRD_MIRROR_FRAME)
   fi
   printf 'Experimental Deluxe settling mode %s; not a validated release.\n' "$EXPERIMENT" > "$OUT/EXPERIMENTAL.txt"
 fi

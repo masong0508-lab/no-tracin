@@ -352,9 +352,93 @@ static inline s32 dot14(const s32 *a, const s32 *b)
 
 static s32 corr[3][3];                  // the frame's own axes at rest, in car axes
 
+#if defined(WITH_VRD_NATIVE_SCALE) && defined(WITH_VRD_MIRROR_FRAME)
+// Experimental nearest-even fixed point rounding. Unlike floor or
+// half-away-from-zero, it also preserves reflection about an integer
+// coordinate on ties: rounding a value shifted by an even integer
+// commutes with the shift. All callers use bits >= 2.
+static inline s32 frame_even32(s32 value, unsigned bits)
+{
+    u32 magnitude = value < 0 ? 0u - (u32)value : (u32)value;
+    u32 q = magnitude >> bits;
+    u32 rem = magnitude & ((1u << bits) - 1u), half = 1u << (bits - 1);
+    q += rem > half || (rem == half && (q & 1u));
+    return value < 0 ? -(s32)q : (s32)q;
+}
+
+// Keep all calculations local until the entire frame is valid. The
+// original frame routine remains the fallback for degenerate or very
+// damaged geometry. The experiment is deliberately not a recovery fix.
+static int frame_deluxe_mirror(void)
+{
+    static const u8 front[4] = {0,1,6,7}, back[4] = {4,5,10,11};
+    s32 sum[3] = {0,0,0}, f[3] = {0,0,0}, r[3] = {0,0,0};
+    const s32 anchor[3] = {nd[0].x,nd[0].y,nd[0].z};
+    for (s32 i = 0; i < NF; ++i) {
+        const s32 p[3] = {nd[i].x,nd[i].y,nd[i].z};
+        for (s32 k = 0; k < 3; ++k) {
+            // 16 positions of magnitude 2^26 fit the signed sum.
+            // Compare before subtracting; no overflow on extreme input.
+            if (p[k] < -(1 << 26) || p[k] > (1 << 26) ||
+                anchor[k] < p[k] - 16384 || anchor[k] > p[k] + 16384)
+                return 0;
+            sum[k] += p[k];
+        }
+    }
+    for (s32 j = 0; j < 3; ++j)
+        for (s32 k = 0; k < 3; ++k)
+            if (corr[j][k] < -16384 || corr[j][k] > 16384) return 0;
+    for (s32 i = 0; i < 4; ++i) {
+        const Node *a = &nd[front[i]], *b = &nd[back[i]];
+        f[0] += a->x-b->x; f[1] += a->y-b->y; f[2] += a->z-b->z;
+    }
+    for (s32 i = 0; i < 12; i += 2) {
+        const Node *a = &nd[i+1], *b = &nd[i];
+        r[0] += a->x-b->x; r[1] += a->y-b->y; r[2] += a->z-b->z;
+    }
+    for (s32 k = 0; k < 3; ++k) {
+        f[k] = frame_even32(f[k],2);
+        r[k] = frame_even32(r[k],3);
+    }
+    // Pair differences are bounded by 32768. The initial forward
+    // vector has magnitude <=32768 per component; right <=24576.
+    // All three squared terms fit u32 and each product fits s32.
+    if (!(f[0] || f[1] || f[2])) return 0;
+    normalize(f);
+    s32 d = frame_even32(r[0]*f[0]+r[1]*f[1]+r[2]*f[2],14);
+    for (s32 k = 0; k < 3; ++k) {
+        r[k] -= frame_even32(f[k]*d,14);
+        if (r[k] < -32768 || r[k] > 32768) return 0;
+    }
+    if (!(r[0] || r[1] || r[2])) return 0;
+    normalize(r);
+    s32 u[3] = {frame_even32(f[1]*r[2]-f[2]*r[1],14),
+                frame_even32(f[2]*r[0]-f[0]*r[2],14),
+                frame_even32(f[0]*r[1]-f[1]*r[0],14)};
+    s32 result[3][3];
+    // f/r components are bounded by 16384, u by 32768, and corr
+    // by 16384. The three-term calibration sum fits signed 32 bits.
+    for (s32 j = 0; j < 3; ++j)
+        for (s32 k = 0; k < 3; ++k) {
+            result[j][k] = frame_even32(corr[0][j]*r[k]+corr[1][j]*u[k]+corr[2][j]*f[k],14);
+            if (result[j][k] < -32768 || result[j][k] > 32768) return 0;
+        }
+    for (s32 k = 0; k < 3; ++k) {
+        cen[k] = frame_even32(sum[k],4);
+        ax_r[k]=result[0][k]; ax_u[k]=result[1][k]; ax_f[k]=result[2][k];
+    }
+    return 1;
+}
+#endif
+
 // Body axes and centroid from where the frame nodes are now.
 static void frame(void)
 {
+#if defined(WITH_VRD_NATIVE_SCALE) && defined(WITH_VRD_MIRROR_FRAME)
+    // requested_vrd_rig is set during reset; other chassis keep their
+    // original frame calibration and arithmetic, even in this build.
+    if (vrd_rig_kind >= 0 && frame_deluxe_mirror()) return;
+#endif
     static const u8 front[4] = { 0, 1, 6, 7 }, back[4] = { 4, 5, 10, 11 };
     s32 s[3] = { 0, 0, 0 }, f[3] = { 0, 0, 0 }, r[3] = { 0, 0, 0 };
     for (s32 i = 0; i < NF; i++) { s[0] += nd[i].x; s[1] += nd[i].y; s[2] += nd[i].z; }

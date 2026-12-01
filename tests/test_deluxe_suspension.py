@@ -116,5 +116,18 @@ class ConservativeDeluxeSuspensionTests(DeluxeSuspensionTests):
         self.run_case("settle_conservation")
 
 
+class MirrorFrameDeluxeSuspensionTests(BalancedDeluxeSuspensionTests):
+    # Keep the previously stronger balanced settling path; change only
+    # frame reconstruction. All inherited tests and routes must still pass.
+    extra_flags = ("-DWITH_VRD_BALANCED_SETTLE", "-DWITH_VRD_MIRROR_FRAME")
+
+    def test_reflected_chassis_centroid_and_axes(self):
+        result = subprocess.run([str(self.exe), "frame_mirror"], cwd=self.work,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("FRAME_MIRROR 2048", result.stdout)
+        print(result.stdout, end="")
+
+
 if __name__ == "__main__":
     unittest.main()

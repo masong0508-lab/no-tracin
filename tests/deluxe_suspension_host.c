@@ -615,6 +615,94 @@ static void balanced_settle_scope(void)
 #endif
 
 
+#if defined(WITH_VRD_MIRROR_FRAME)
+static void mirror_snapshot(s32 out[4][3])
+{
+    memcpy(out[0],cen,sizeof cen);
+    memcpy(out[1],ax_r,sizeof ax_r);
+    memcpy(out[2],ax_u,sizeof ax_u);
+    memcpy(out[3],ax_f,sizeof ax_f);
+}
+static int mirror_matches(const s32 a[4][3],const s32 b[4][3],s32 centre)
+{
+    if (b[0][0] != 2*centre-a[0][0] || b[0][1]!=a[0][1] || b[0][2]!=a[0][2])
+        return 0;
+    // Swapping left/right node IDs changes the sign of the reflected
+    // right basis. Up and forward are ordinary reflected vectors.
+    for (s32 i=1;i<4;++i)
+        for (s32 k=0;k<3;++k) {
+            s32 sign = (i==1 ? -1 : 1)*(k==0 ? -1 : 1);
+            if (b[i][k] != sign*a[i][k]) return 0;
+        }
+    return 1;
+}
+static void mirror_frame_fixture(void)
+{
+    reset_car();
+    Node rest_nodes[NN];
+    memcpy(rest_nodes,nd,sizeof nd);
+    // Fixed sagittal rest calibration, including a nonzero pitch block.
+    // This calibration itself is invariant under left/right reflection.
+    memset(corr,0,sizeof corr);
+    corr[0][0]=16384;
+    corr[1][1]=corr[2][2]=16200;
+    corr[2][1]=1800;corr[1][2]=-1800;
+    settle_random=0xf3a2d419u;
+    unsigned legacy_fail=0;
+    for (s32 trial=0;trial<2048;++trial) {
+        Node original[NN], mirrored[NN], unchanged[NN];
+        memcpy(original,rest_nodes,sizeof original);
+        const s32 centre=FIXTURE_X*256+(trial&255)-128;
+        // A genuine nondegenerate native-size chassis with bounded
+        // deformation, varying shear and sub-unit coordinate offsets.
+        for (s32 i=0;i<NF;++i) {
+            Node *n=&original[i];
+            s32 x=n->x-FIXTURE_X*256,z=n->z-FIXTURE_Z*256;
+            n->x=centre+x+z*((trial%17)-8)/16+settle_sample(97);
+            n->y+=x*((trial%13)-6)/16+settle_sample(97);
+            n->z+=settle_sample(97);
+        }
+        memcpy(mirrored,original,sizeof mirrored);
+        for (s32 i=0;i<NF;++i) {
+            mirrored[i]=original[i^1];
+            mirrored[i].x=2*centre-mirrored[i].x;
+        }
+        s32 a[4][3],b[4][3],direct[4][3];
+        memcpy(nd,original,sizeof nd);
+        memcpy(unchanged,nd,sizeof nd);
+        assert(frame_deluxe_mirror());
+        mirror_snapshot(direct);
+        frame();mirror_snapshot(a);
+        assert(!memcmp(direct,a,sizeof a) && !memcmp(unchanged,nd,sizeof nd));
+        memcpy(nd,mirrored,sizeof nd);
+        assert(frame_deluxe_mirror());
+        mirror_snapshot(direct);
+        frame();mirror_snapshot(b);
+        assert(!memcmp(direct,b,sizeof b) && !memcmp(mirrored,nd,sizeof nd));
+        assert(mirror_matches(a,b,centre));
+        // Run the same paired frame through the actual legacy dispatcher.
+        vrd_rig_kind=-1;
+        memcpy(nd,original,sizeof nd);frame();mirror_snapshot(a);
+        memcpy(nd,mirrored,sizeof nd);frame();mirror_snapshot(b);
+        legacy_fail+=!mirror_matches(a,b,centre);
+        vrd_rig_kind=0;
+    }
+    assert(legacy_fail>0);
+    // Extreme/degenerate inputs must not partially overwrite the pose.
+    s32 before[4][3], after[4][3];
+    mirror_snapshot(before);
+    nd[NF-1].x=2147483647;
+    assert(!frame_deluxe_mirror());
+    mirror_snapshot(after);
+    assert(!memcmp(before,after,sizeof before));
+    for (s32 i=0;i<NF;++i) nd[i]=(Node){0};
+    assert(!frame_deluxe_mirror());
+    mirror_snapshot(after);
+    assert(!memcmp(before,after,sizeof before));
+    printf("FRAME_MIRROR 2048 legacy_mismatches=%u candidate_mismatches=0\n",legacy_fail);
+}
+#endif
+
 /* Matched end-to-end synthetic driving witnesses. These exercise the real
  * native-size chassis, suspension, tyre forces and car controls. No
  * private map or donor drivetrain is present. Endpoints are diagnostics,
@@ -699,6 +787,9 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "replay") == 0) replay();
     else if (strcmp(argv[1], "tyre") == 0) mirrored_tyre_stop();
     else if (strcmp(argv[1], "settle_drive") == 0) settle_drive_matrix();
+#ifdef WITH_VRD_MIRROR_FRAME
+    else if (strcmp(argv[1], "frame_mirror") == 0) mirror_frame_fixture();
+#endif
 #if defined(WITH_VRD_BALANCED_SETTLE)
     else if (strcmp(argv[1], "settle_partial") == 0) balanced_settle_partial();
     else if (strcmp(argv[1], "settle_full") == 0) balanced_settle_full();

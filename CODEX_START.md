@@ -4,6 +4,8 @@ The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. T
 
 ## Balanced Settle experiment — December 1, 2026
 
+Read `docs/MIRROR_FRAME_EXPERIMENT_20261201.md` for the newest mode-3 candidate and the prior measured three-mode results. All four modes remain separate; use fresh build directories and keep the current release default.
+
 Read `docs/SETTLE_FRAME_CONSERVATION_20261201.md` for the measured prior synthetic driving matrix and the separately selectable mode-2 candidate. Preserve mode 0 as the default. Compare all three variants before changing a release.
 
 Read `docs/SETTLE_BOUNDED_ARITHMETIC_20261201.md` for the latest candidate arithmetic and synthetic chassis matrix. The wide reference and the prior diagnostic remain part of the test suite. Do not equate synthetic endpoint results with private map measurements.
