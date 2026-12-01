@@ -386,6 +386,117 @@ static void balanced_settle_full(void)
     assert_velocity(&nd[NF+1], 2, 0, 0);
     puts("PASS 771 angular and 129 translation fixtures; attached wing translation");
 }
+/* Independent wide division/remainder reference for both arithmetic paths.
+ * Deliberately sample beyond ordinary normalized frames; those cases verify
+ * the retained wide fallback, not a physically achievable orientation. */
+static s32 wide_reference_round(long long n, s32 divisor)
+{
+    long long q = n / divisor, rem = n % divisor;
+    if (rem >= divisor / 2) ++q;
+    if (rem <= -divisor / 2) --q;
+    return (s32)q;
+}
+static u32 settle_random = 0x5634ad19u;
+static s32 settle_sample(s32 limit)
+{
+    settle_random ^= settle_random << 13;
+    settle_random ^= settle_random >> 17;
+    settle_random ^= settle_random << 5;
+    return (s32)(settle_random % (u32)(2 * limit + 1)) - limit;
+}
+static void balanced_settle_equivalence(void)
+{
+    settle_fixture(0);
+    unsigned narrow_a = 0, wide_a = 0, narrow_r = 0, wide_r = 0;
+    for (unsigned case_id = 0; case_id < 4096; ++case_id) {
+        s32 *old_axes[3] = {prev_r, prev_u, prev_f};
+        s32 *new_axes[3] = {ax_r, ax_u, ax_f};
+        const s32 limit = case_id & 1 ? 32768 : 16384;
+        const s32 full = (case_id >> 1) & 1;
+        wing_off = (case_id >> 2) & 1;
+        const s32 last = wing_off ? NF : NB;
+        int normal = 1;
+        for (s32 j = 0; j < 3; ++j)
+            for (s32 k = 0; k < 3; ++k) {
+                old_axes[j][k] = settle_sample(limit);
+                new_axes[j][k] = settle_sample(limit);
+            }
+        // Force the angular maximum for each envelope periodically.
+        if ((case_id & 24) == 0)
+            for (s32 j = 0; j < 3; ++j) {
+                old_axes[j][0] = new_axes[j][0] = 0;
+                old_axes[j][1] = new_axes[j][1] = limit;
+                old_axes[j][2] = -limit; new_axes[j][2] = limit;
+            }
+        for (s32 j = 0; j < 3; ++j)
+            for (s32 k = 0; k < 3; ++k)
+                if (iabs(old_axes[j][k]) > 16384 || iabs(new_axes[j][k]) > 16384)
+                    normal = 0;
+        if (normal) ++narrow_a; else ++wide_a;
+
+        // Near both ends of the candidate's position envelope.
+        cen[0] = ((case_id & 1) ? -1 : 1) * ((1 << 29) - 32768);
+        cen[1] = 0; cen[2] = settle_sample(100000);
+        long long sum_v[3] = {0,0,0}, sum_w[3] = {0,0,0};
+        Node expected[NN];
+        memset(nd, 0, sizeof nd);
+        for (s32 i = 0; i < last; ++i) {
+            s32 p[3], history[3];
+            for (s32 k = 0; k < 3; ++k) {
+                s32 r = settle_sample(32768), v = settle_sample(32768);
+                if ((case_id & 24) == 0) r = i & 1 ? -32768 : 32768;
+                p[k] = cen[k] + r; history[k] = p[k] - v;
+                if (i < NF) sum_v[k] += v;
+            }
+            nd[i] = (Node){p[0],p[1],p[2],history[0],history[1],history[2]};
+        }
+        if (wing_off) {
+            nd[NF].x = 2147483647;
+            nd[NF+1].py = -2147483647 - 1;
+        }
+        memcpy(expected, nd, sizeof nd);
+        for (s32 j = 0; j < 3; ++j) {
+            const s32 *a = old_axes[j], *b = new_axes[j];
+            sum_w[0] += (long long)a[1]*b[2] - (long long)a[2]*b[1];
+            sum_w[1] += (long long)a[2]*b[0] - (long long)a[0]*b[2];
+            sum_w[2] += (long long)a[0]*b[1] - (long long)a[1]*b[0];
+        }
+        s32 w[3], mean[3];
+        int small_rotation = 1;
+        for (s32 k = 0; k < 3; ++k) {
+            w[k] = wide_reference_round(sum_w[k], 32768);
+            mean[k] = wide_reference_round(sum_v[k], 16);
+            if (iabs(w[k]) > 32767) small_rotation = 0;
+        }
+        if (small_rotation) ++narrow_r; else ++wide_r;
+        for (s32 i = 0; i < last; ++i) {
+            Node *n = &expected[i];
+            s32 p[3] = {n->x,n->y,n->z};
+            s32 prev[3] = {n->px,n->py,n->pz};
+            s32 r[3] = {p[0]-cen[0],p[1]-cen[1],p[2]-cen[2]};
+            long long cross[3] = {
+                (long long)w[1]*r[2]-(long long)w[2]*r[1],
+                (long long)w[2]*r[0]-(long long)w[0]*r[2],
+                (long long)w[0]*r[1]-(long long)w[1]*r[0]
+            };
+            for (s32 k = 0; k < 3; ++k) {
+                s32 target = mean[k] + wide_reference_round(cross[k],16384);
+                s32 velocity = p[k] - prev[k];
+                s32 difference = target - velocity;
+                s32 adjustment = difference / 4;
+                if (!adjustment && difference) adjustment = difference > 0 ? 1 : -1;
+                prev[k] = p[k] - (full ? target : velocity + adjustment);
+            }
+            n->px=prev[0];n->py=prev[1];n->pz=prev[2];
+        }
+        assert(settle_deluxe_balanced(full));
+        assert(!memcmp(nd, expected, sizeof nd));
+    }
+    assert(narrow_a && wide_a && narrow_r && wide_r);
+    printf("PASS 4096 wide-reference frames: axes narrow=%u wide=%u; rotation narrow=%u wide=%u\n",
+           narrow_a,wide_a,narrow_r,wide_r);
+}
+
 static void balanced_settle_scope(void)
 {
     // Other chassis must retain the old partial solver even in a build
@@ -421,6 +532,63 @@ static void balanced_settle_scope(void)
 #endif
 
 
+/* Matched end-to-end synthetic driving witnesses. These exercise the real
+ * native-size chassis, suspension, tyre forces and car controls. No
+ * private map or donor drivetrain is present. Endpoints are diagnostics,
+ * not assertions that the experimental solver must beat the baseline. */
+static void settle_drive_matrix(void)
+{
+    const s32 grades[][2] = {{0,0},{16,0},{-16,0},{0,16},{0,-16}};
+    const u16 dirs[] = {0, KEY_LEFT, KEY_RIGHT};
+    for (s32 profile = CAR_PHYS_ARCADE; profile < CAR_PHYS_COUNT; ++profile)
+        for (unsigned terrain = 0; terrain < sizeof grades/sizeof grades[0]; ++terrain)
+            for (unsigned turn = 0; turn < sizeof dirs/sizeof dirs[0]; ++turn)
+                for (s32 bumps = 0; bumps < 2; ++bumps) {
+                    Car expected;
+                    s32 stats[4] = {0,0,0,0};
+                    gx = grades[terrain][0]; gz = grades[terrain][1];
+                    ledge = 0; road_is_supported = 1;
+                    car_physics_profile = profile;
+                    // Repeat each route from reset to detect stale solver state.
+                    for (s32 repeat = 0; repeat < 2; ++repeat) {
+                        reset_car();
+                        s32 grounded = 0, hits = 0, detached = 0, stressed = 0;
+                        for (s32 tick = 0; tick < 240; ++tick) {
+                            u16 keys = tick < 60 ? 0 : tick < 200 ? KEY_A : KEY_B;
+                            if (tick >= 80 && tick < 90) keys |= dirs[turn];
+                            if (bumps && (tick == 100 || tick == 145)) {
+                                // Paired, modest vertical suspension impacts:
+                                // perturb history, not position or road geometry.
+                                for (s32 w = 0; w < 4; ++w)
+                                    nd[HUB0+w].py += 96;
+                                stress = 5;
+                            }
+                            if (stress) ++stressed;
+                            sb_step(&car, keys);
+                            grounded += car.mode == CAR_GROUND;
+                            hits += car.hit != 0;
+                            if (wheels_off > detached) detached = wheels_off;
+                            assert(car.mode >= CAR_GROUND && car.mode <= CAR_CRASH);
+                            assert(car.steer >= -100 && car.steer <= 100);
+                            assert(car.x > -(1 << 27) && car.x < (1 << 27));
+                            assert(car.z > -(1 << 27) && car.z < (1 << 27));
+                        }
+                        if (!repeat) {
+                            expected = car;
+                            stats[0]=grounded;stats[1]=hits;stats[2]=detached;stats[3]=stressed;
+                        } else {
+                            assert(!memcmp(&expected,&car,sizeof car));
+                            assert(stats[0]==grounded && stats[1]==hits &&
+                                   stats[2]==detached && stats[3]==stressed);
+                        }
+                    }
+                    printf("DRIVE %d %u %u %d %d %d %d %d %d %d %d %d\n",
+                           profile,terrain,turn,bumps,car.x-FIXTURE_X*256,
+                           car.z-FIXTURE_Z*256,(s16)car.heading,car.steer,
+                           stats[0],stats[1],stats[2],stats[3]);
+                }
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -440,10 +608,12 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "slopes") == 0) signed_slopes();
     else if (strcmp(argv[1], "replay") == 0) replay();
     else if (strcmp(argv[1], "tyre") == 0) mirrored_tyre_stop();
+    else if (strcmp(argv[1], "settle_drive") == 0) settle_drive_matrix();
 #if defined(WITH_VRD_BALANCED_SETTLE)
     else if (strcmp(argv[1], "settle_partial") == 0) balanced_settle_partial();
     else if (strcmp(argv[1], "settle_full") == 0) balanced_settle_full();
     else if (strcmp(argv[1], "settle_scope") == 0) balanced_settle_scope();
+    else if (strcmp(argv[1], "settle_equivalence") == 0) balanced_settle_equivalence();
 #endif
     else abort();
     return 0;

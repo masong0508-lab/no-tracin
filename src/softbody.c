@@ -1676,6 +1676,16 @@ static inline s32 settle_odd_round(long long value, unsigned bits)
     return value < 0 ? -q : q;
 }
 
+/* The narrow callers prove that the magnitude plus its rounding bias
+ * fits in signed 32 bits. Use unsigned magnitude to avoid signed negation
+ * assumptions. The wide path below retains the original envelope. */
+static inline s32 settle_odd_round32(s32 value, unsigned bits)
+{
+    u32 mag = value < 0 ? 0u - (u32)value : (u32)value;
+    s32 q = (s32)((mag + (1u << (bits - 1))) >> bits);
+    return value < 0 ? -q : q;
+}
+
 static int settle_deluxe_balanced(s32 full)
 {
     const s32 *a[3] = { prev_r, prev_u, prev_f };
@@ -1684,46 +1694,68 @@ static int settle_deluxe_balanced(s32 full)
     // Validate the entire attached frame before writing any history.
     // This also keeps the new wide products and final narrowing bounded.
     // Fall back to the established solver outside the candidate envelope.
+    s32 narrow_axes = 1;
     for (s32 j = 0; j < 3; ++j)
-        for (s32 k = 0; k < 3; ++k)
+        for (s32 k = 0; k < 3; ++k) {
             if (a[j][k] < -32768 || a[j][k] > 32768 ||
                 b[j][k] < -32768 || b[j][k] > 32768)
                 return 0;
+            if (a[j][k] < -16384 || a[j][k] > 16384 ||
+                b[j][k] < -16384 || b[j][k] > 16384)
+                narrow_axes = 0;
+        }
     s32 mv[3] = {0, 0, 0};
     for (s32 i = 0; i < last; ++i) {
         const Node *n = &nd[i];
         const s32 p[3] = {n->x, n->y, n->z};
         const s32 old[3] = {n->px, n->py, n->pz};
         for (s32 k = 0; k < 3; ++k) {
-            long long r = (long long)p[k] - cen[k];
-            long long v = (long long)p[k] - old[k];
-            if (p[k] < -(1 << 29) || p[k] > (1 << 29) ||
-                r < -32768 || r > 32768 || v < -32768 || v > 32768)
+            // Compare before subtracting: once p is bounded, p +/- 32768
+            // is representable even if cen or old contains an extreme value.
+            if (p[k] < -(1 << 29) || p[k] > (1 << 29))
                 return 0;
-            if (i < NF) mv[k] += (s32)v;
+            if (cen[k] < p[k] - 32768 || cen[k] > p[k] + 32768 ||
+                old[k] < p[k] - 32768 || old[k] > p[k] + 32768)
+                return 0;
+            if (i < NF) mv[k] += p[k] - old[k];
         }
     }
-    s32 w[3];
+    s32 w[3], narrow_rotation = 1;
     for (s32 k = 0; k < 3; ++k) {
-        s32 j1 = (k + 1) % 3, j2 = (k + 2) % 3;
-        long long sum = 0;
-        for (s32 j = 0; j < 3; ++j)
-            sum += (long long)a[j][j1] * b[j][j2] -
-                   (long long)a[j][j2] * b[j][j1];
-        // Round the sum once, instead of three separately rounded terms.
-        w[k] = settle_odd_round(sum, 15);
-        mv[k] = settle_odd_round(mv[k], 4);
+        s32 j1 = k == 2 ? 0 : k + 1, j2 = k == 0 ? 2 : k - 1;
+        // At normal Q14 axis bounds, six products of 16384 squared
+        // plus the rounding bias fit in signed 32 bits.
+        if (narrow_axes) {
+            s32 sum = 0;
+            for (s32 j = 0; j < 3; ++j)
+                sum += a[j][j1] * b[j][j2] - a[j][j2] * b[j][j1];
+            w[k] = settle_odd_round32(sum, 15);
+        } else {
+            long long sum = 0;
+            for (s32 j = 0; j < 3; ++j)
+                sum += (long long)a[j][j1] * b[j][j2] -
+                       (long long)a[j][j2] * b[j][j1];
+            w[k] = settle_odd_round(sum, 15);
+        }
+        mv[k] = settle_odd_round32(mv[k], 4);
+        if (w[k] < -32767 || w[k] > 32767) narrow_rotation = 0;
     }
-    // |w| <= 196608, |r| <= 32768: the cross products need wide
-    // intermediates. Rounded targets are bounded by 819200 Q8.
+    // For |w| <= 32767, |r| <= 32768, twice the product plus
+    // the rounding bias fits signed 32 bits. Otherwise retain the
+    // exact wide path. All targets remain bounded by 819200 Q8.
     for (s32 i = 0; i < last; ++i) {
         Node *n = &nd[i];
         s32 r[3] = {n->x - cen[0], n->y - cen[1], n->z - cen[2]};
         s32 v[3] = {n->x - n->px, n->y - n->py, n->z - n->pz};
         for (s32 k = 0; k < 3; ++k) {
-            s32 j1 = (k + 1) % 3, j2 = (k + 2) % 3;
-            s32 want = mv[k] + settle_odd_round(
-                (long long)w[j1] * r[j2] - (long long)w[j2] * r[j1], 14);
+            s32 j1 = k == 2 ? 0 : k + 1, j2 = k == 0 ? 2 : k - 1;
+            s32 rotation;
+            if (narrow_rotation)
+                rotation = settle_odd_round32(w[j1] * r[j2] - w[j2] * r[j1], 14);
+            else
+                rotation = settle_odd_round((long long)w[j1] * r[j2] -
+                                            (long long)w[j2] * r[j1], 14);
+            s32 want = mv[k] + rotation;
             if (full) v[k] = want;
             else {
                 // A signed quarter step, with a one-quantum minimum,

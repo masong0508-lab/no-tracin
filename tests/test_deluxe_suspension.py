@@ -62,6 +62,19 @@ class DeluxeSuspensionTests(unittest.TestCase):
     def test_reset_replays_the_same_input_and_wheel_loads(self):
         self.run_case("replay")
 
+    def test_full_chassis_drive_matrix(self):
+        result = subprocess.run([str(self.exe), "settle_drive"], cwd=self.work,
+                                capture_output=True, text=True, timeout=40)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = [tuple(map(int, line.split()[1:])) for line in result.stdout.splitlines()
+                if line.startswith("DRIVE ")]
+        self.assertEqual(len(rows), 120)
+        self.assertEqual(len({row[:4] for row in rows}), 120)
+        # Keep all endpoints in CI for comparison, including any worsening.
+        print("\n" + self.__class__.__name__ + " chassis matrix:")
+        for row in rows:
+            print("DRIVE", *row)
+
 
 class BalancedDeluxeSuspensionTests(DeluxeSuspensionTests):
     # Re-run every original grade, contact, load and replay regression
@@ -76,6 +89,9 @@ class BalancedDeluxeSuspensionTests(DeluxeSuspensionTests):
 
     def test_experimental_scope_and_atomic_fallback(self):
         self.run_case("settle_scope")
+
+    def test_narrow_and_wide_paths_match_independent_reference(self):
+        self.run_case("settle_equivalence")
 
 
 if __name__ == "__main__":

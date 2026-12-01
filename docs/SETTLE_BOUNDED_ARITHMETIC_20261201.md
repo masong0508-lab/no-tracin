@@ -1,0 +1,15 @@
+# Balanced settling: bounded arithmetic and chassis evaluation — December 1, 2026
+
+Continues the experimental solver at c10b0aaa1208e687d6aaf0c21153a6e85a1ac413. The normal build remains Driving Balance, with the original settle() implementation. No default physics, private assets, or release locks change.
+
+## Exact narrow arithmetic
+
+The experimental path previously used signed wide arithmetic for every product and for checking node histories. This revision preserves its numerical result while allowing ordinary Q14 orientations to use signed 32-bit products. For |axis| <= 16384, the six angular products sum to at most 1610612736 in magnitude; adding 16384 for rounding still fits signed 32 bits. For |angular velocity| <= 32767 and |lever arm| <= 32768, the two rotational products sum to at most 2147418112 in magnitude; adding 8192 still fits signed 32 bits. Larger permitted inputs retain the exact wide products. Every term uses the same nearest-magnitude, half-away-from-zero rounding as the prior candidate. The node preflight checks the bounded position before comparing its +/-32768 interval to the center and history, avoiding a wide subtraction without admitting any new state. No extra RAM or persistent state. This is an arithmetic optimization hypothesis, not a measured GBA speedup.
+
+The independent reference uses wide division and remainder to evaluate the original candidate contract over 4096 deterministic mixed full/partial frames, covering narrow and wide paths, extreme axes and lever arms, attached/detached wings and positions near both allowed limits.
+
+## Driving evaluation
+
+The synthetic native Deluxe fixture now executes 120 routes per variant: four handling profiles, five flat/graded surfaces, neutral/left/right inputs, and paired suspension perturbations enabled/disabled. Every route is 240 simulation steps and repeated from reset to verify identical game state. It logs signed displacement, heading, final steering, grounded ticks, contact events, detached wheels and observed stressed ticks. The perturbation changes suspension history and starts the existing stress interval; it does not represent a full collision or an original map. These traces are source-only witnesses with one synthetic chassis and no donor assets. They must not be presented as the original five Deluxe maps, or as a measured cartridge handling gain.
+
+The regular and experimental C fixtures run in public CI. Read the recorded traces, compare neutral and mirrored results without hiding regressions, and retain the prior private gates. The current workspace could not be opened; the 390 MB original recovery archive exceeds this session's materialization limit. The smaller historical archives do not authorize replacing the current source or releasing a downgraded ROM. Restore the complete inputs privately and use the explicitly separated candidate build command in docs/BALANCED_SETTLE_EXPERIMENT_20261201.md. Only enable the candidate in the regular full release after matched map, handling, memory, audio, and timing validation.
