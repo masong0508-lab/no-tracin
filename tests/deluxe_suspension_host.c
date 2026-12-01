@@ -540,7 +540,7 @@ static void settle_drive_matrix(void)
 {
     const s32 grades[][2] = {{0,0},{16,0},{-16,0},{0,16},{0,-16}};
     const u16 dirs[] = {0, KEY_LEFT, KEY_RIGHT};
-    for (s32 profile = CAR_PHYS_ARCADE; profile < CAR_PHYS_COUNT; ++profile)
+    for (s32 profile = CAR_PHYS_SOFT_BODY; profile < CAR_PHYS_COUNT; ++profile)
         for (unsigned terrain = 0; terrain < sizeof grades/sizeof grades[0]; ++terrain)
             for (unsigned turn = 0; turn < sizeof dirs/sizeof dirs[0]; ++turn)
                 for (s32 bumps = 0; bumps < 2; ++bumps) {
