@@ -2,6 +2,10 @@
 
 The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md`, `docs/CONTACT_FIDELITY_20261129.md`, `docs/PERFORMANCE_REFINEMENT_20261129.md`, `docs/ACCURACY_REFINEMENT_20261128.md` and the earlier `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
 
+## Driving Balance continuation — November 30, 2026
+
+Read `docs/DRIVING_BALANCE_20261130.md`. The latest complete private handoff is `NoTracin_DrivingBalance_Recovery_2026-11-30.zip`; it contains the preceding Native Projection recovery intact, the current source snapshot, both cartridges and matching linked files, evidence and a restore helper. Run the helper with a new destination, then read AGENTS.md and verify the inputs. Current source history belongs to GitHub main; use its exact recorded commit. Keep the previous archives. The ordinary automatic gearbox's shift/RPM corrections and adapted Deluxe steering response are separate from the untouched native donor arithmetic. The current standard custom-course ROM should be built from source or downloaded from exact-head CI; the historical root binary is not the full game.
+
 ## Native Projection continuation — November 30, 2026
 
 Read `docs/NATIVE_PROJECTION_20261130.md` before editing. The latest private recovery archive is `NoTracin_NativeProjection_Recovery_2026-11-30.zip`. Its README and restore helper recover the new build-source snapshot and the private inputs from the intact nested Contact Fidelity archive. The exact current GitHub commit and tree are recorded in its verification record. Previous releases remain preserved. The new builds use Swift LLVM 17.0.0; the previous Contact Fidelity cartridges used 17.0.6, so do not expect cross-compiler byte identity. Generate the private native offset table only from the locked original skin and model inputs.
