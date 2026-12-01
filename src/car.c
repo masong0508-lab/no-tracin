@@ -1022,6 +1022,15 @@ void car_step(Car *c, u16 keys)
     // Contradictory steering commands are neutral on every driving path.
     if ((keys & (KEY_LEFT | KEY_RIGHT)) == (KEY_LEFT | KEY_RIGHT))
         keys &= ~(KEY_LEFT | KEY_RIGHT);
+#if defined(WITH_VRD_NATIVE_SCALE) && defined(WITH_VRD_DELUXE_BRAKE_PRIORITY)
+    // Keep contradictory longitudinal commands consistent on the Deluxe
+    // ground controls, before steering, tyre forces and gearbox feedback.
+    // Airborne tricks and the fly cheat keep their original button meanings.
+    if ((keys & (KEY_A | KEY_B)) == (KEY_A | KEY_B) &&
+        c->mode == CAR_GROUND && !cheat_fly &&
+        vrd32x_study_slot() >= 0 && vrd32x_native_scale())
+        keys &= ~KEY_A;
+#endif
 #ifdef WITH_VRD_SH2_SCENE
     s32 oldx=c->x,oldy=c->y,oldz=c->z,oldmode=c->mode;
     c->road_blocked=0;

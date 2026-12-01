@@ -2,6 +2,10 @@
 
 The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md`, `docs/CONTACT_FIDELITY_20261129.md`, `docs/PERFORMANCE_REFINEMENT_20261129.md`, `docs/ACCURACY_REFINEMENT_20261128.md` and the earlier `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
 
+## Deluxe control evaluation — December 1, 2026
+
+Read `docs/DELUXE_CONTROL_EVALUATION_20261201.md`. The newest private handoff includes a size-bounded capsule of 65 verified locked inputs, source and actual map host evidence. It is not the complete historical recovery archive; restore the two missing exact fixture headers from the original checkpoint, and keep all donor and history files. `tools/recover_locked_inputs.py` matches the immutable lock across owner-supplied ZIP files. `tools/compare_deluxe_handling.py` runs the matched actual-map comparison without requiring unrelated audio/flight inputs. Mode 4 tests grounded Deluxe brake priority independently; normal builds remain mode 0.
+
 ## Balanced Settle experiment — December 1, 2026
 
 Read `docs/MIRROR_FRAME_EXPERIMENT_20261201.md` for the newest mode-3 candidate and the prior measured three-mode results. All four modes remain separate; use fresh build directories and keep the current release default.

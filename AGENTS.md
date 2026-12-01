@@ -8,6 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include exact Git source identity, private inputs, hashes, reproducible commands and honest verification limits.
 
 ## Read first
+- `docs/DELUXE_CONTROL_EVALUATION_20261201.md` records the matched native-map solver comparison, the independent opt-in brake-priority control fix and exact-input recovery procedure. The full release remains Driving Balance until both private cartridges pass.
 - `docs/MIRROR_FRAME_EXPERIMENT_20261201.md` records the measured three-solver comparison and the separately selectable mode-3 frame experiment. Default builds remain Driving Balance.
 - `docs/SETTLE_FRAME_CONSERVATION_20261201.md` records the previous measured synthetic results and the new separate frame-velocity-conservation experiment. Neither opt-in solver is yet a playable-release change.
 - `docs/SETTLE_BOUNDED_ARITHMETIC_20261201.md` records the experimental solver's exact narrow arithmetic and extended synthetic driving evaluation; normal ROMs are unchanged.

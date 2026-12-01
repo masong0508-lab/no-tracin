@@ -30,7 +30,14 @@ case "$EXPERIMENT" in
     fi
     ROM_NAME=NoTracin_Experimental_MirrorFrame.gba
     ;;
-  *) echo 'NT_EXPERIMENT_BALANCED_SETTLE must be 0, 1, 2 or 3' >&2; exit 2 ;;
+  4)
+    if [[ $# -lt 2 || $(basename "$OUT") != experiment-deluxe-brake-* || -e "$OUT" || -L "$OUT" ]]; then
+      echo 'Deluxe brake priority requires a fresh directory named experiment-deluxe-brake-*.' >&2
+      exit 2
+    fi
+    ROM_NAME=NoTracin_Experimental_DeluxeBrake.gba
+    ;;
+  *) echo 'NT_EXPERIMENT_BALANCED_SETTLE must be 0, 1, 2, 3 or 4' >&2; exit 2 ;;
 esac
 export SOURCE_MUSIC=${SOURCE_MUSIC:-1}
 python3 tools/verify_release.py --data "$DATA"
@@ -43,11 +50,16 @@ python3 tools/build_rd_vertical_bounds.py "$DATA/racedrivin_models.json" "$OUT/r
 python3 tools/build_rd_native_skin_offsets.py --models "$DATA/racedrivin_models.json" --skin "$DATA/racedrivin_player_skin.h" --out "$OUT/racedrivin_native_skin_offsets.h"
 FLAGS=(--target=arm-none-eabi -mcpu=arm7tdmi -marm -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -DWITH_VRD_EXACT_CONTACTS -DWITH_VRD_32X_TRACKS -DWITH_VRD_SH2_SCENE -DWITH_VRD_SH2_VEHICLES -DWITH_VRD_STUNT_GARAGE -DWITH_VRD_RACE_GARAGE -DWITH_VRD_NATIVE_SCALE -DWITH_VRD_PIT_START -DWITH_VRD_PIT_CREW -DWITH_VRD_WIDE_CULL -DWITH_VRD_PITCH_CULL -DWITH_VRD_SH2_CAMERA -DWITH_VRD_SH2_BACKGROUND -DWITH_VRD_SH2_AI -DWITH_VRD_SH2_BARRIERS -DWITH_VRD_SH2_ROUTE_CACHE -DWITH_VRD_SH2_HEIGHT_HALO -DWITH_RD_SOURCE -DWITH_RD_START_ALIGNMENT -DWITH_RD_DRAW_GROUPS -DWITH_RD_PITCH_CULL -DWITH_RD_MODELS -DWITH_RD_CLASSIC -DWITH_RD_SCENE_RUNTIME -DWITH_RD_FINE_GRID -DWITH_RD_RENDER_METADATA -DWITH_PRESENTATION -DWITH_GENESIS_CHEATS -DWITH_RD_COVER_INDEX -DWITH_RD_MAP_PREVIEW -DWITH_RD_SCALE_PRECISION -DWITH_RD_NATIVE_SKIN_OFFSETS -DWITH_RD_ROAD_PRECISION -I"$OUT")
 if [[ $EXPERIMENT != 0 ]]; then
-  FLAGS+=(-DWITH_VRD_BALANCED_SETTLE)
-  if [[ $EXPERIMENT == 2 ]]; then
-    FLAGS+=(-DWITH_VRD_SETTLE_CONSERVE_FRAME)
-  elif [[ $EXPERIMENT == 3 ]]; then
-    FLAGS+=(-DWITH_VRD_MIRROR_FRAME)
+  if [[ $EXPERIMENT == 4 ]]; then
+    # Evaluate control normalization independently of settling changes.
+    FLAGS+=(-DWITH_VRD_DELUXE_BRAKE_PRIORITY)
+  else
+    FLAGS+=(-DWITH_VRD_BALANCED_SETTLE)
+    if [[ $EXPERIMENT == 2 ]]; then
+      FLAGS+=(-DWITH_VRD_SETTLE_CONSERVE_FRAME)
+    elif [[ $EXPERIMENT == 3 ]]; then
+      FLAGS+=(-DWITH_VRD_MIRROR_FRAME)
+    fi
   fi
   printf 'Experimental Deluxe settling mode %s; not a validated release.\n' "$EXPERIMENT" > "$OUT/EXPERIMENTAL.txt"
 fi
