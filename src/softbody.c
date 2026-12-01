@@ -2194,16 +2194,31 @@ void sb_rd_project(const Car *c,const RdSkinVertex *v,s32 count,const s16 pivot[
         co[k]=icos(spin);si[k]=isin(spin);sc[k]=icos(steer);ss[k]=isin(steer);
     }
     r_source_begin_prepared(r_source_cache);
+#if defined(WITH_RD_NATIVE_SKIN_OFFSETS) && defined(WITH_RD_SCALE_PRECISION) && defined(WITH_RD_SOURCE)
+    const s16 (*native_offsets)[3]=0;
+#ifdef WITH_VRD_NATIVE_SCALE
+    if(vrd_rig_kind<0)
+#endif
+    native_offsets=rd_native_skin_offsets_for(v,count,rd_rig_kind,rd_hub_delta);
+#endif
     for(s32 i=0;i<count;i++){
         const RdSkinVertex *p=v+i;const Vec3 *a=nodes+p->a,*b=nodes+p->b;
-        s32 x=p->offset[0],y=p->offset[1],z=p->offset[2],w=p->wheel;
-        s32 px=w>=0?pivot[w][0]:0,py=w>=0?pivot[w][1]:0,pz=w>=0?pivot[w][2]:0;
+        s32 x,y,z,w=p->wheel,px=0,py=0,pz=0;
+#if defined(WITH_RD_NATIVE_SKIN_OFFSETS) && defined(WITH_RD_SCALE_PRECISION) && defined(WITH_RD_SOURCE)
+        if(native_offsets){
+            x=native_offsets[i][0];y=native_offsets[i][1];z=native_offsets[i][2];
+        }else
+#endif
+        {
+        x=p->offset[0];y=p->offset[1];z=p->offset[2];
+        if(w>=0){px=pivot[w][0];py=pivot[w][1];pz=pivot[w][2];}
 #if defined(WITH_RD_SCALE_PRECISION) && defined(WITH_RD_SOURCE) && defined(WITH_RD_MODELS)
         if(rd_rig_kind>=0){
             if(w>=0){x-=rd_hub_delta[w][0];y-=rd_hub_delta[w][1];z-=rd_hub_delta[w][2];px=py=pz=0;}
             x=rig_scale(x);y=rig_scale(y);z=rig_scale(z);
         }
 #endif
+        }
         // Original tyre arch faces share body vertices. Rotate only the
         // isolated rim detail while attached; a torn-off tyre follows its hub.
         if(w>=0 && (p->rim || !hub_on[w])){

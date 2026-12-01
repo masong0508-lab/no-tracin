@@ -19,6 +19,7 @@ class NativeLoopOptions(unittest.TestCase):
             # Mirror the full ROM build's generated ROM-only vertical bounds.
             subprocess.run(['python3',str(ROOT/'tools/build_vrd32x_vertical_bounds.py'),str(DATA/'vrd32x_sh2_scene_data.h'),str(td/'vrd32x_vertical_bounds.h')],check=True)
             subprocess.run(['python3',str(ROOT/'tools/build_rd_vertical_bounds.py'),str(DATA/'racedrivin_models.json'),str(td/'rd_vertical_bounds.h')],check=True)
+            subprocess.run(['python3',str(ROOT/'tools/build_rd_native_skin_offsets.py'),'--models',str(DATA/'racedrivin_models.json'),'--skin',str(DATA/'racedrivin_player_skin.h'),'--out',str(td/'racedrivin_native_skin_offsets.h')],check=True,timeout=30)
             exe=td/'options';modules=('menu','vr_cheats','car','rd_surface','rd_classic','render','track','tune','vrd32x_study','vrd32x_sh2_scene','vrd32x_race','vrd32x_vehicle')
             subprocess.run([CC,'-O2','-D_GNU_SOURCE','-ffunction-sections','-fdata-sections','-Wno-pointer-to-int-cast','-include',str(header),'-I'+str(ROOT/'src'),'-I'+str(DATA),'-I'+str(td),*flags,'-Wl,--gc-sections',str(ROOT/'tests/rd_options_all_maps_host.c'),*[str(ROOT/'src'/f'{m}.c') for m in modules],'-o',str(exe)],check=True,timeout=60)
             result=subprocess.run([str(exe)],capture_output=True,text=True,timeout=30)

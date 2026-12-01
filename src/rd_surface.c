@@ -64,6 +64,18 @@ typedef struct {const RdSkinVertex *v;const RdPlayerFace *f;u16 nv,nf;s16 pivot[
 #include "racedrivin_player_skin.h"
 #ifdef WITH_RD_SCALE_PRECISION
 #include "racedrivin_scale_precision.h"
+#ifdef WITH_RD_NATIVE_SKIN_OFFSETS
+#include "racedrivin_native_skin_offsets.h"
+const s16 (*rd_native_skin_offsets_for(const RdSkinVertex *v,s32 count,s32 kind,
+                                      const s32 delta[4][3]))[3]{
+    if((u32)kind>=3)return 0;
+    const RdPlayerModel *p=rd_player_models+kind;
+    if(v!=p->v || count!=p->nv)return 0;
+    for(s32 w=0;w<4;w++)for(s32 k=0;k<3;k++)
+        if(delta[w][k]!=p->pivot[w][k])return 0;
+    return rd_native_offsets[kind];
+}
+#endif
 // Use the calibrated visible rim radius, with Q12 phase remainder carried
 // across steps by the physics solver. Convert the adapted coefficient to
 // the source half-scale wheel radius.

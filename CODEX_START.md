@@ -2,7 +2,12 @@
 
 The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md`, `docs/CONTACT_FIDELITY_20261129.md`, `docs/PERFORMANCE_REFINEMENT_20261129.md`, `docs/ACCURACY_REFINEMENT_20261128.md` and the earlier `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
 
-## Complete private game
+## Native Projection continuation — November 30, 2026
+
+Read `docs/NATIVE_PROJECTION_20261130.md` before editing. The latest private recovery archive is `NoTracin_NativeProjection_Recovery_2026-11-30.zip`. Its README and restore helper recover the new build-source snapshot and the private inputs from the intact nested Contact Fidelity archive. The exact current GitHub commit and tree are recorded in its verification record. Previous releases remain preserved. The new builds use Swift LLVM 17.0.0; the previous Contact Fidelity cartridges used 17.0.6, so do not expect cross-compiler byte identity. Generate the private native offset table only from the locked original skin and model inputs.
+
+## Complete private game (preceding Contact Fidelity checkpoint)
+
 
 Extract the latest `NoTracin_ContactFidelity_Recovery_2026-11-29.zip` and run its `restore_game.sh` script. It creates a new checkout at the exact source commit and tree recorded in the package and adds the matching private inputs without modifying an existing checkout. Open the resulting `NoTracin-Work` folder. Alternatively, clone current main and add the matching private folders from the checkpoint's `NoTracin-Main` directory. Current source and its history are preserved in GitHub; the recovery package carries the private inputs, ROMs, evidence and source identity. Integrated contains 11 driving courses and six Airborne environments. Classic retains all 11 driving courses without Airborne. The optional Genesis/SVP bank remains in source but is not enabled in these two builds. The preceding Performance and Accuracy cartridges and earlier releases remain preserved.
 

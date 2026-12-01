@@ -32,6 +32,12 @@ void rd_player_draw(const Car *c,const s32 *matrix);
 // Convert legacy 5/4 player-model coordinates into the half-scale road world.
 // Signed nearest-integer rounding, symmetric around zero.
 static inline s32 rd_native_player_scale(s32 value){return value<0?-((-value*2+2)/5):(value*2+2)/5;}
+#ifdef WITH_RD_NATIVE_SKIN_OFFSETS
+// Return the ROM-resident exact offsets only for the original model and
+// its actual calibrated hub pivots; all other callers keep the old path.
+const s16 (*rd_native_skin_offsets_for(const RdSkinVertex *v,s32 count,s32 kind,
+                                      const s32 delta[4][3]))[3];
+#endif
 s32 rd_wheel_phase_coeff(s32 wheel);
 // Q8 offset from the stock physical hub to the model tread pivot; return radius.
 s32 rd_wheel_geometry(s32 kind,s32 wheel,s32 offset[3]);

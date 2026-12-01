@@ -3,6 +3,15 @@
 #include <stdio.h>
 #include <string.h>
 #include "softbody.c"
+/* The source mesh cache is enabled only in the full renderer build. The
+ * hub fixture uses the actual camera transform, and captures the exact
+ * emitted vertices/outcodes without bringing in unrelated Deluxe assets. */
+Vec3 r_source_cache[R_SOURCE_MAX_VERTICES];
+SourceProjected r_source_projected[R_SOURCE_MAX_VERTICES];
+void r_source_begin_prepared(const Vec3 *v){assert(v==r_source_cache);}
+u8 *r_source_indexed_face(const u16 *ids,s32 n,u8 color,u32 header){
+    (void)ids;(void)n;(void)color;(void)header;return 0;
+}
 const TrackDef *g_track;
 extern u32 rd_reset_serial;
 const TrackDef g_tracks[TRACK_COUNT]={0};
@@ -216,7 +225,101 @@ static void check_local_loop_corridor(void){
  rd_active=2;assert(!rd_loop_zone(&c));
  puts("PASS loop power aid limited to native road-section corridor");
 }
+
+/* Keep the previous complete projection arithmetic as the comparison oracle.
+ * Actual skin vertices, hub pivots, wheel spin, damaged/detached wheels,
+ * varied view and chassis orientations all use the production path. */
+static void reference_rd_project(const Car *c,const RdSkinVertex *v,s32 count,const s16 pivot[4][3])
+{
+    Vec3 nodes[NN],R,U,F;
+    for(s32 i=0;i<NN;i++){
+#ifdef WITH_RD_SCALE_PRECISION
+        r_xform_q4((nd[i].x+8)>>4,(nd[i].y+8)>>4,(nd[i].z+8)>>4,nodes+i);
+#else
+        r_xform(nd[i].x>>8,nd[i].y>>8,nd[i].z>>8,nodes+i);
+#endif
+    }
+    r_xform_dir(ax_r[0],ax_r[1],ax_r[2],&R);
+    r_xform_dir(ax_u[0],ax_u[1],ax_u[2],&U);
+    r_xform_dir(ax_f[0],ax_f[1],ax_f[2],&F);
+    s32 co[4],si[4],sc[4],ss[4];
+    for(s32 k=0;k<4;k++){
+        s32 spin=hub_spin[k]>>2,steer=hub_on[k]?toe[k]+(k<2?c->steer:0):0;
+        co[k]=icos(spin);si[k]=isin(spin);sc[k]=icos(steer);ss[k]=isin(steer);
+    }
+    r_source_begin_prepared(r_source_cache);
+    for(s32 i=0;i<count;i++){
+        const RdSkinVertex *p=v+i;const Vec3 *a=nodes+p->a,*b=nodes+p->b;
+        s32 x=p->offset[0],y=p->offset[1],z=p->offset[2],w=p->wheel;
+        s32 px=w>=0?pivot[w][0]:0,py=w>=0?pivot[w][1]:0,pz=w>=0?pivot[w][2]:0;
+#if defined(WITH_RD_SCALE_PRECISION) && defined(WITH_RD_SOURCE) && defined(WITH_RD_MODELS)
+        if(rd_rig_kind>=0){
+            if(w>=0){x-=rd_hub_delta[w][0];y-=rd_hub_delta[w][1];z-=rd_hub_delta[w][2];px=py=pz=0;}
+            x=rig_scale(x);y=rig_scale(y);z=rig_scale(z);
+        }
+#endif
+        // Original tyre arch faces share body vertices. Rotate only the
+        // isolated rim detail while attached; a torn-off tyre follows its hub.
+        if(w>=0 && (p->rim || !hub_on[w])){
+            x-=px;y-=py;z-=pz;
+            s32 t=(y*co[w]-z*si[w])>>14;z=(y*si[w]+z*co[w])>>14;y=t;
+            t=(x*sc[w]+z*ss[w])>>14;z=(z*sc[w]-x*ss[w])>>14;x=t;
+            x+=px;y+=py;z+=pz;
+        }
+        Vec3 q;
+        const s32 *ar=&a->x,*br=&b->x,*rr=&R.x,*ur=&U.x,*fr=&F.x;
+        for(s32 k=0;k<3;k++){
+#ifdef WITH_RD_SCALE_PRECISION
+            (&q.x)[k]=(br[k]*256+(ar[k]-br[k])*p->weight+((rr[k]*x+ur[k]*y+fr[k]*z)>>10)+2048)>>12;
+#else
+            (&q.x)[k]=(br[k]*256+(ar[k]-br[k])*p->weight+((rr[k]*x+ur[k]*y+fr[k]*z)>>14)+128)>>8;
+#endif
+        }
+        r_source_cache[i]=q;
+        r_source_projected[i].info=r_source_outcode(q.x,q.y,q.z);
+    }
+}
+extern s32 cam_x,cam_y,cam_z,cy_cos,cy_sin,cp_cos,cp_sin;
+static void check_skin_projection(void){
+    Car c={0}; c.x=c.z=8192*256; rd_current_slot=0;
+    unsigned count=0;
+    for(int kind=0;kind<3;kind++){
+        rd_vehicle_kind=kind;
+        const RdPlayerModel *p=rd_player_models+kind;
+        for(int pose=0;pose<64;pose++){
+            c.heading=(pose*499)&65535; c.steer=pose-32;
+            c.pitch=c.roll=0; sb_reset(&c);
+            cam_x=8192+(pose%8-4)*27;cam_y=pose%7*8-8;cam_z=8192-35-(pose%5)*23;
+            cy_cos=icos(pose*17);cy_sin=isin(pose*17);
+            cp_cos=icos((pose%17-8)*11);cp_sin=isin((pose%17-8)*11);
+            r_far=1800;
+            for(int w=0;w<4;w++){
+                hub_spin[w]=pose*31+w*255;toe[w]=(pose+w)%15-7;
+                hub_on[w]=(pose&(1<<w))==0;
+                nd[HUB0+w].x+=(pose%5-2)*29;
+                nd[HUB0+w].y+=(pose%7-3)*37;
+                nd[HUB0+w].z+=(pose%9-4)*43;
+            }
+            for(int i=0;i<NF;i++)nd[i].x+=(i%3-1)*pose;
+            Vec3 expected[R_SOURCE_MAX_VERTICES];u32 info[R_SOURCE_MAX_VERTICES];
+            reference_rd_project(&c,p->v,p->nv,p->pivot);
+            memcpy(expected,r_source_cache,p->nv*sizeof(Vec3));
+            for(int i=0;i<p->nv;i++)info[i]=r_source_projected[i].info;
+            // The fixture has a separate copy of the original mesh. Its
+            // pointer must use the fallback. The live draw selects the
+            // production mesh and its verified ROM-resident offset table.
+            assert(!rd_native_skin_offsets_for(p->v,p->nv,kind,rd_hub_delta));
+            rd_player_draw(&c,0);
+            assert(!memcmp(expected,r_source_cache,p->nv*sizeof(Vec3)));
+            for(int i=0;i<p->nv;i++)assert(info[i]==r_source_projected[i].info);
+            count+=p->nv;
+        }
+    }
+    printf("PASS %u native skin vertex projections and outcodes identical to original arithmetic\n",count);
+}
+
 int main(void){
+ r_init();check_skin_projection();
  check_local_loop_corridor();
  r_init();check_native_classic_grade();check_native_brake_priority();check_native_grip_coefficient();car_g=35;car_grip=38;car_power=28000;check_fractional_leverage();check_synchronous_antiroll();check_zero_gravity();check_no_phantom_zero_plane();check_separating_contact();check_mirrored_drag();Car c={0};c.x=c.z=8192*256;
  for(int kind=0;kind<4;kind++){

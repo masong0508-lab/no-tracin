@@ -8,6 +8,7 @@
 - Save a private recovery checkpoint before lengthy validation so a workspace restart cannot erase pending work. Include exact Git source identity, private inputs, hashes, reproducible commands and honest verification limits.
 
 ## Read first
+- `docs/NATIVE_PROJECTION_20261130.md` records the latest native projection optimization, RAW flight checks and remaining performance/steering limits.
 - `CODEX_START.md` is the current workspace/runbook; `docs/CONTACT_FIDELITY_20261129.md` records the latest native Deluxe suspension and exact Airborne landing pass, following `docs/PERFORMANCE_REFINEMENT_20261129.md` and `docs/ACCURACY_REFINEMENT_20261128.md`. `Recovery/RECOVERED_RELEASE.md` is the recovered release report; `README.md` is the historical source README and includes superseded configurations. Do not mistake GitHub's standalone source-only branch for this full private build.
 - This checkout starts with the private Camera Index lineage **plus** the original-plane contact implementation reconciled from GitHub PR #7 (`b2610313d9a85391f730c8b66304a5c578eb1662`). The original release manifest and recovery records remain under `Recovery/`. Game implementation files retain their repo-relative paths; extracted fixture tables belong in PrivateBuildData.
 
