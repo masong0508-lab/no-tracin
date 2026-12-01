@@ -55,6 +55,9 @@ class DeluxeSuspensionTests(unittest.TestCase):
     def test_chassis_responds_to_signed_bank_and_grade(self):
         self.run_case("slopes")
 
+    def test_native_lateral_tyres_round_mirrored_slip_equally(self):
+        self.run_case("tyre")
+
     def test_reset_replays_the_same_input_and_wheel_loads(self):
         self.run_case("replay")
 

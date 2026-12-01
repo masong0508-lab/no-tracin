@@ -847,9 +847,12 @@ static void gearbox(Car *c, u16 keys)
     } else if (c->mode == CAR_AIR) {
         target = gas ? 7400 : 2200;              // wheels spin free in the air
     } else {
-        if (vlong < -32 && !gas) c->gear = 0;
-        else if (c->gear == 0) c->gear = 1;
-        if (c->gear > 0) {
+        // Select direction from actual motion, not throttle. An accelerating
+        // car still sliding backwards must not upshift from reverse speed.
+        if (vlong < -32) { c->gear = 0; c->shift_timer = 0; }
+        else if (c->gear == 0) { c->gear = 1; c->shift_timer = 0; }
+        // A shift must finish before another gear change can start.
+        if (c->gear > 0 && !c->shift_timer) {
             if (c->gear < 5 && mph * 10 > gear_top[c->gear] * 96) {
                 c->gear++;
                 c->shift_timer = 8;
@@ -862,8 +865,14 @@ static void gearbox(Car *c, u16 keys)
         if (gas && target < 3400 && c->gear <= 1) target = 3400 + (c->spin ? 1800 : 0);
         if (target < 900) target = 900;
     }
-    if (c->shift_timer > 4) target -= 1600;
-    c->rpm += (target - c->rpm) / (target > c->rpm ? 6 : 4);
+    if (c->mode != CAR_CRASH && c->shift_timer > 4) {
+        target -= 1600;
+        if (target < 900) target = 900;
+    }
+    s32 delta = target - c->rpm;
+    s32 step = delta / (delta > 0 ? 6 : 4);
+    if (!step && delta) step = delta < 0 ? -1 : 1;
+    c->rpm += step;
 }
 
 #ifdef WITH_VRD_SH2_SCENE
@@ -1010,6 +1019,9 @@ static void advance_source_wheels(Car *c){
 #endif
 void car_step(Car *c, u16 keys)
 {
+    // Contradictory steering commands are neutral on every driving path.
+    if ((keys & (KEY_LEFT | KEY_RIGHT)) == (KEY_LEFT | KEY_RIGHT))
+        keys &= ~(KEY_LEFT | KEY_RIGHT);
 #ifdef WITH_VRD_SH2_SCENE
     s32 oldx=c->x,oldy=c->y,oldz=c->z,oldmode=c->mode;
     c->road_blocked=0;

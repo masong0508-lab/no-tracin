@@ -32,6 +32,16 @@ s32 rd_classic_contact_turn(s32 raw,s32 actual,s32 gas,s32 brake){
     s32 sp=ab(clamp(actual,-16000,16000));if(sp<1142)sp=1142;
     return rd_classic_native_turn(clamp(raw,-50,50),sp,gas&&!brake,1,0,0,0,0);
 }
+/* Adapt the donor's upright yaw demand to a symmetric digital control on
+ * the Deluxe chassis. Round the quarter-step and the 50% coasting assist
+ * by magnitude, so a short left pulse is not stronger than a right pulse.
+ * Native RD and the instruction-parity reference retain their old arithmetic. */
+s32 rd_classic_balanced_turn(s32 raw,s32 gas,s32 brake){
+    raw=clamp(raw,-50,50);
+    s32 d=(ab(raw)+2)/4;
+    if(!gas || brake)d+=(d+1)/2;
+    return raw<0?-d:d;
+}
 /* 6a37a-6a672: numerical branch of the original 68000 drivetrain.
  * Do not clamp intermediate source words: the 68000 stores signed 16-bit
  * results and uses unsigned absolute magnitude for its drag comparison.

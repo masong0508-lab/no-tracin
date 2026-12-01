@@ -1426,6 +1426,18 @@ static inline s32 limit_tyre_force(s32 *jt, s32 *jl, s32 lim)
     return 1;
 }
 
+// Round opposing lateral slip by magnitude on the native Deluxe rig.
+// A floor shift otherwise applies a larger impulse to positive slip than
+// to its mirrored negative slip, even at exactly equal wheel loads.
+static inline s32 tyre_lateral_stop(s32 slip,s32 scale){
+    s32 product=slip*scale;
+#ifdef WITH_VRD_NATIVE_SCALE
+    if(vrd_rig_kind>=0)
+        return product<0?((-product+128)>>8):-((product+128)>>8);
+#endif
+    return -product>>8;
+}
+
 // Tyre forces: drive, brakes and cornering grip, limited by each wheel's
 // load (a friction circle). Impulses update the velocity of later contacts.
 static void tyres(Car *c, u16 keys, s32 vlong, const s32 *mv)
@@ -1542,7 +1554,7 @@ static void tyres(Car *c, u16 keys, s32 vlong, const s32 *mv)
         s32 lim = (mu * hub_load[w]) >> 8;
         if (hand && w >= 2) lim = (lim * tn.hand_lim) >> 8;
         s32 L = lim * 4;
-        s32 jt = -(vt * stop_t[w]) >> 8, jl;               // what it takes to stop sliding sideways
+        s32 jt = tyre_lateral_stop(vt,stop_t[w]), jl;               // what it takes to stop sliding sideways
         if (hand && w >= 2) {
             jl = -(vl * stop_l[w]) >> 8;                    // locked
 #ifdef WITH_RD_CLASSIC
@@ -1793,6 +1805,10 @@ void sb_step(Car *c, u16 keys)
         // speed for wheel lock. The actual body still turns only through
         // tyre contact, not by writing source yaw directly.
         s32 raw=rd_classic_contact_turn(rd_classic_state.steering,vlong,!!(keys&KEY_A),!!(keys&KEY_B));
+#ifdef WITH_VRD_NATIVE_SCALE
+        if(vrd_rig_kind>=0)
+            raw=rd_classic_balanced_turn(rd_classic_state.steering,!!(keys&KEY_A),!!(keys&KEY_B));
+#endif
         // tan(delta) = wheelbase * yawRadians / travel, with Q8 speed.
         s32 lateral=raw*67;
 #if defined(WITH_RD_SCALE_PRECISION) && defined(WITH_RD_SOURCE) && defined(WITH_RD_MODELS)

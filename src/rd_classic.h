@@ -13,6 +13,8 @@ s32 rd_classic_steer_raw(s32 raw,s32 left,s32 right);
 s32 rd_classic_turn_step(s32 raw,s32 actual);
 /* Physical wheel-lock adapter uses the same brake priority as the drivetrain. */
 s32 rd_classic_contact_turn(s32 raw,s32 actual,s32 gas,s32 brake);
+/* Symmetric digital contact control for the adapted Deluxe chassis only. */
+s32 rd_classic_balanced_turn(s32 raw,s32 gas,s32 brake);
 s32 rd_classic_native_turn(s32 raw,s32 actual,s32 gas,s32 automatic,s32 clutch,s32 assist,s32 bank,s32 turn_force);
 s32 rd_classic_drivetrain(RdClassicState *s,s32 kind,s32 actual,s32 gas,s32 brake,s32 supported,s32 pitch_sin,s32 yaw_difference,s32 drag_shift);
 s32 rd_classic_contact_step(RdClassicState *s,s32 kind,s32 actual,s32 gas,s32 brake,s32 supported,s32 pitch_sin,s32 yaw_difference);

@@ -90,6 +90,53 @@ static void steering_release_settles(void)
     }
 }
 
+/* Opposing controller inputs cancel rather than selecting a hidden side.
+ * Exercise all normal handling profiles through the actual car_step. */
+static void opposing_steering_neutral(void)
+{
+    for (s32 profile = 0; profile < CAR_PHYS_COUNT; profile++) {
+        Car neutral = drive_steering_pulse(profile, 0, 0, 240);
+        Car opposed = drive_steering_pulse(profile, 0, KEY_LEFT | KEY_RIGHT, 240);
+        assert(memcmp(&neutral, &opposed, sizeof(neutral)) == 0);
+    }
+}
+
+/* Road-speed steps exercise the ordinary automatic gearbox without changing
+ * traction, gear ratio tables or the original donor drivetrain. */
+static void shift_control(void)
+{
+    car_physics_profile = CAR_PHYS_ARCADE;
+    car_softbody = 0;
+    Car c;
+    car_reset(&c, 3000, 3000, 0);
+    c.vz = 4000; c.gear = 1; c.rpm = 6000;
+    car_step(&c, KEY_A);
+    assert(c.gear == 2 && c.shift_timer == 8);
+    for (int t = 7; t >= 1; t--) {
+        car_step(&c, KEY_A);
+        assert(c.gear == 2 && c.shift_timer == t);
+    }
+    car_step(&c, KEY_A);
+    assert(c.gear == 3 && c.shift_timer == 8);
+    // A fast backwards slide must not request a forward upshift.
+    car_reset(&c, 3000, 3000, 0);
+    c.vz = -3000; c.gear = 0; c.rpm = 3000;
+    car_step(&c, KEY_A);
+    assert(c.vz < -32 && c.gear == 0 && c.shift_timer == 0);
+    // Never drag the running engine below idle after a sudden stop mid-shift.
+    car_reset(&c, 3000, 3000, 0);
+    c.gear = 2; c.shift_timer = 8; c.rpm = 900;
+    for (int t = 0; t < 16; t++) {
+        car_step(&c, 0);
+        assert(c.rpm >= 900);
+    }
+    assert(c.gear == 1 && c.shift_timer == 0);
+    // Integer RPM smoothing must reach idle, not hang three RPM high.
+    c.rpm = 903;
+    for (int t = 0; t < 4; t++) car_step(&c, 0);
+    assert(c.rpm == 900);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -98,6 +145,8 @@ int main(int argc, char **argv)
     tune_apply();
     if (strcmp(argv[1], "softbody") == 0) balanced_softbody_steering();
     else if (strcmp(argv[1], "release") == 0) steering_release_settles();
+    else if (strcmp(argv[1], "opposed") == 0) opposing_steering_neutral();
+    else if (strcmp(argv[1], "shift") == 0) shift_control();
     else abort();
     return 0;
 }

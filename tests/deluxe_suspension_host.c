@@ -256,6 +256,22 @@ static void replay(void)
     }
 }
 
+static void mirrored_tyre_stop(void)
+{
+    reset_car();
+    assert(vrd_rig_kind == 0);
+    for (s32 scale = 1; scale <= 7683; scale += 31)
+        for (s32 slip = 0; slip <= 16000; slip += 47) {
+            s32 wanted = (slip * scale + 128) / 256;
+            assert(tyre_lateral_stop(slip, scale) == -wanted);
+            assert(tyre_lateral_stop(-slip, scale) == wanted);
+        }
+    // Custom/adapted-scale callers retain their existing floor arithmetic.
+    vrd_rig_kind = -1;
+    assert(tyre_lateral_stop(1, 1) == -1);
+    assert(tyre_lateral_stop(-1, 1) == 0);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -274,6 +290,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "contact") == 0) height_contact();
     else if (strcmp(argv[1], "slopes") == 0) signed_slopes();
     else if (strcmp(argv[1], "replay") == 0) replay();
+    else if (strcmp(argv[1], "tyre") == 0) mirrored_tyre_stop();
     else abort();
     return 0;
 }

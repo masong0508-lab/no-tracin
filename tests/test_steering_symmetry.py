@@ -34,6 +34,12 @@ class SteeringSymmetryTests(unittest.TestCase):
     def test_softbody_straight_and_mirrored_steering(self):
         subprocess.run([str(self.exe), "softbody"], check=True, timeout=20)
 
+    def test_opposing_steering_cancels(self):
+        subprocess.run([str(self.exe), "opposed"], check=True, timeout=20)
+
+    def test_shift_interval_direction_and_idle(self):
+        subprocess.run([str(self.exe), "shift"], check=True, timeout=20)
+
     def test_ground_yaw_settles_after_release(self):
         subprocess.run([str(self.exe), "release"], check=True, timeout=20)
 
