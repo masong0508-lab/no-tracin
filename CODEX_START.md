@@ -8,6 +8,8 @@ Read `docs/DELUXE_CONTROL_EVALUATION_20261201.md`. The newest private handoff in
 
 ## Balanced Settle experiment — December 1, 2026
 
+Read `docs/LOCKED_FIXTURE_RECOVERY_20261201.md` first if the 65-file capsule is your available workspace. The new nested recovery tool can export just the two exact missing fixtures as a small transport ZIP. This does not replace the complete owner-private recovery archive or the release gate.
+
 Read `docs/MIRROR_FRAME_EXPERIMENT_20261201.md` for the newest mode-3 candidate and the prior measured three-mode results. All four modes remain separate; use fresh build directories and keep the current release default.
 
 Read `docs/SETTLE_FRAME_CONSERVATION_20261201.md` for the measured prior synthetic driving matrix and the separately selectable mode-2 candidate. Preserve mode 0 as the default. Compare all three variants before changing a release.
