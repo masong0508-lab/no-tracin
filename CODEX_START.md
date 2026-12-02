@@ -2,6 +2,10 @@
 
 The canonical source is https://github.com/masong0508-lab/no-tracin on `main`. The user explicitly requires verified direct updates to main and no new pull requests. Read `AGENTS.md`, `docs/CONTACT_FIDELITY_20261129.md`, `docs/PERFORMANCE_REFINEMENT_20261129.md`, `docs/ACCURACY_REFINEMENT_20261128.md` and the earlier `docs/MAIN_CONTINUATION_20261128.md` first. Keep the original recovery archives separately.
 
+## Deluxe Brake playable build — December 1, 2026
+
+Read `docs/DELUXE_BRAKE_REBUILD_20261201.md` and the split-package README first. The new parts contain all 67 build inputs. The two previously missing headers were reconstructed from verified earlier source and source-plane data, with the previous lock retained. Both default cartridges reproduced their earlier SHA-256 exactly. The tested full brake-priority cartridges use mode 4, not the default mode 0. Keep the complete historical archives separately; full historical verification and remaining release recertification are not implied by the split receipt.
+
 ## Deluxe control evaluation — December 1, 2026
 
 Read `docs/DELUXE_CONTROL_EVALUATION_20261201.md`. The newest private handoff includes a size-bounded capsule of 65 verified locked inputs, source and actual map host evidence. It is not the complete historical recovery archive; restore the two missing exact fixture headers from the original checkpoint, and keep all donor and history files. `tools/recover_locked_inputs.py` matches the immutable lock across owner-supplied ZIP files. `tools/compare_deluxe_handling.py` runs the matched actual-map comparison without requiring unrelated audio/flight inputs. Mode 4 tests grounded Deluxe brake priority independently; normal builds remain mode 0.

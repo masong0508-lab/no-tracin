@@ -57,9 +57,9 @@
     "racedrivin_playable_start.h": "66a8a61d4c1d5c7cccfdc41e96d02dfeed382781498f4873b78c98986f5655fc",
     "racedrivin_road_precision.h": "2fea65c104b35e31e8d52c06281af31e2611800d426538ee5594e2e5285049b1",
     "vrd32x_exact_contacts.h": "27678752f4987d3da77a0b4cd4aca2d2228e2df6f1e8c84300271ac1e6040146",
-    "rd_cow_placements.h": "9badd1be1a293526aaee1a190ee0997c117743ba080c41a79685ba29a6ebcebc",
+    "rd_cow_placements.h": "7766de19737b5fa7940d83888a80a408e20165857c7e8a9d0345f3ca3a10455c",
     "rd_loop_aid_bounds.h": "822393865499469b47ec0723762b93cc5b5aa3efd88e007e37d81762a816c5b5",
-    "vrd32x_race_fixture.h": "1be5a00a1bc5faf3ed4db31808b45e57e1906fc7e1ee8664604ef3fc3d9c75bd"
+    "vrd32x_race_fixture.h": "9ba5d638e58cb8c5aeb18f1c0d515ec00a32d6e1e2afe63c832ef76bc40fc66f"
   },
   "protected_symbol_sizes": {
     "bg_pal_0": 116,
